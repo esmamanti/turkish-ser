@@ -1,0 +1,9 @@
+# Shared data settings for all experiments
+raw_dir: data/raw/turev-db
+processed_dir: data/processed/turev_16k
+manifest: data/manifests/turev.csv
+splits: data/manifests/splits/turev_loso.json
+sample_rate: 16000
+labels: [Angry, Calm, Happy, Sad]
+# Speakers that are only used for training (missing classes)
+train_only_speakers: ["1157"]

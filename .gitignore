@@ -1,0 +1,13 @@
+# Data never goes to git (license + size)
+data/*
+!data/README.md
+results/*
+!results/.gitkeep
+
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.venv/
+venv/
+.env
+*.egg-info/
