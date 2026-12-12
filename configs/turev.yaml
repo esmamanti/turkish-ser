@@ -1,4 +1,4 @@
-# Shared data settings for all experiments
+# Dataset paths and shared settings
 raw_dir: data/raw/turev-db
 processed_dir: data/processed/turev_16k
 manifest: data/manifests/turev.csv

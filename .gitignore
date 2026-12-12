@@ -1,13 +1,17 @@
-# Data never goes to git (license + size)
-data/*
-!data/README.md
-results/*
-!results/.gitkeep
+# Data and outputs stay local (license + size)
+data/
+results/
 
+# Python
 __pycache__/
 *.pyc
-.ipynb_checkpoints/
+*.egg-info/
 .venv/
 venv/
-.env
-*.egg-info/
+.ipynb_checkpoints/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

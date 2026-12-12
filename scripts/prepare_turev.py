@@ -5,11 +5,10 @@ File names look like  <speaker>_<emotion code>_<word>.wav  inside
 the folder; any file where it does not is reported and dropped.
 
 Usage:
-    python scripts/01_prepare_turev.py --config configs/data.yaml
+    python scripts/prepare_turev.py --config configs/turev.yaml
 """
 import argparse
 import json
-import sys
 from pathlib import Path
 
 import pandas as pd
@@ -17,9 +16,9 @@ import soundfile as sf
 import yaml
 from tqdm import tqdm
 
+from ser.audio import load_audio
+
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "src"))
-from ser.data.audio import load_audio  # noqa: E402
 
 CODE_TO_LABEL = {"kz": "Angry", "sk": "Calm", "mt": "Happy", "hl": "Sad"}
 # Known typos in TurEV-DB word names
@@ -66,7 +65,7 @@ def make_loso_splits(df: pd.DataFrame, train_only: list[str]) -> dict:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--config", default="configs/data.yaml")
+    ap.add_argument("--config", default="configs/turev.yaml")
     args = ap.parse_args()
     cfg = yaml.safe_load(open(ROOT / args.config, encoding="utf-8"))
 

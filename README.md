@@ -1,24 +1,27 @@
 # turkish-ser
 
-Türkçe konuşmadan duygu tanıma (Speech Emotion Recognition). Üç yaklaşım aynı konuşmacıdan bağımsız test düzeninde karşılaştırılıyor:
+Türkçe konuşmadan duygu tanıma. Üç yaklaşım aynı konuşmacıdan bağımsız test düzeninde karşılaştırılır:
 
 | Yaklaşım | Özellik | Model |
 | --- | --- | --- |
-| Klasik | eGeMAPS (openSMILE, 88 özellik) | SVM |
+| Klasik | eGeMAPS (88 özellik) | SVM |
 | Derin öğrenme | Log-mel spektrogram | CNN-BiLSTM |
 | Ön eğitimli temsil | emotion2vec | Lojistik regresyon |
 
-Taban çizgisi olarak çoğunluk sınıfı tahmini de raporlanır.
+Taban çizgisi: çoğunluk sınıfı tahmini.
 
-## Veri
+## Proje yapısı
 
-Ana veri seti [TurEV-DB](https://github.com/Xeonen/TurEV-DB) (Canpolat, Ormanoğlu, Zeyrek, SLTU 2020): 1.735 tek kelimelik kayıt, 6 konuşmacı, 4 duygu (Angry, Calm, Happy, Sad). Lisans CC BY-NC-ND 4.0 olduğu için ses dosyaları bu repoda yoktur.
-
-Bilinen durumlar:
-
-- Konuşmacı 1157'de yalnızca Angry ve Sad var → yalnızca eğitimde kullanılır, test fold'u olmaz.
-- Konuşmacı 7895'te yalnızca 29 Happy kayıt var.
-- Aynı konuşmacının duyguları arasında 20 dB'yi aşan kayıt seviyesi farkları var → seviye normalizasyonlu ve normalizasyonsuz deneyler karşılaştırılır.
+```
+turkish-ser/
+├── configs/            # veri seti ve deney ayarları (YAML)
+├── scripts/            # çalıştırılabilir adımlar
+├── src/ser/            # ortak kod (pip install -e . ile kurulur)
+│   ├── audio.py        # ses okuma, yeniden örnekleme, seviye normalizasyonu
+│   └── dataset.py      # manifest ve split okuma
+├── data/               # yerel, git'e girmez
+└── results/            # yerel, git'e girmez
+```
 
 ## Kurulum
 
@@ -31,27 +34,29 @@ python -m venv .venv
 pip install -r requirements.txt
 ```
 
-## Çalıştırma
+## Kullanım
 
 ```powershell
-python scripts/01_prepare_turev.py      # manifest + 16 kHz kopya + LOSO split
-python scripts/00_eda_turev.py          # akustik inceleme (isteğe bağlı)
+python scripts\prepare_turev.py      # manifest, 16 kHz kopya, LOSO split
+python scripts\inspect_dataset.py    # akustik inceleme (isteğe bağlı)
 ```
 
-Sonraki adımlar: `02_extract_features.py`, `03_train_eval.py`, `04_compare.py`.
+`prepare_turev.py` şunları üretir:
+
+```
+data/processed/turev_16k/<Duygu>/<konuşmacı>_<kelime>.wav
+data/manifests/turev.csv               # path, speaker, label, word, duration
+data/manifests/splits/turev_loso.json  # 5 fold
+```
+
+## Veri
+
+[TurEV-DB](https://github.com/Xeonen/TurEV-DB) (Canpolat, Ormanoğlu, Zeyrek, SLTU 2020): 1.735 tek kelimelik kayıt, 6 konuşmacı, 4 duygu (Angry, Calm, Happy, Sad). Lisans CC BY-NC-ND 4.0, bu yüzden ses dosyaları repoda yoktur.
+
+- Konuşmacı 1157'de yalnızca Angry ve Sad var → yalnızca eğitimde kullanılır.
+- Konuşmacı 7895'te yalnızca 29 Happy kayıt var.
+- Aynı konuşmacının duyguları arasında 20 dB'yi aşan kayıt seviyesi farkları var → seviye normalizasyonlu ve normalizasyonsuz deneyler karşılaştırılır.
 
 ## Değerlendirme
 
-- Leave-one-speaker-out: test konuşmacıları 1234, 1358, 1984, 6783, 7895 (5 fold).
-- Metrikler: Macro-F1, UAR, sınıf bazında recall, konuşmacı başına sonuç, ortalama ± standart sapma, bootstrap güven aralığı.
-
-## Klasör yapısı
-
-```
-configs/      deney ayarları
-data/         git'e girmez (raw, processed, manifests)
-scripts/      numaralı adımlar
-src/ser/      ortak kod: data, features, models, eval, collect
-annotation/   doğal test seti etiketleme
-results/      git'e girmez
-```
+Leave-one-speaker-out, test konuşmacıları 1234, 1358, 1984, 6783, 7895. Metrikler: Macro-F1, UAR, sınıf bazında recall, konuşmacı başına sonuç, ortalama ± standart sapma.

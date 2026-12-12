@@ -1,10 +1,1 @@
-numpy
-pandas
-soundfile
-librosa
-scikit-learn
-pyyaml
-joblib
-tqdm
-opensmile
-# emotion2vec (later): funasr, torch, torchaudio
+-e .

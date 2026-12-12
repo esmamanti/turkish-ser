@@ -1,12 +1,11 @@
-"""Per-clip acoustic descriptors for dataset inspection (run after 01_prepare_turev.py).
+"""Per-clip acoustic descriptors for dataset inspection (run after prepare_turev.py).
 
 Writes results/eda/turev_acoustic.csv and prints medians per speaker x label.
 
 Usage:
-    python scripts/00_eda_turev.py --config configs/data.yaml
+    python scripts/inspect_dataset.py --config configs/turev.yaml
 """
 import argparse
-import sys
 from pathlib import Path
 
 import librosa
@@ -15,10 +14,10 @@ import pandas as pd
 import yaml
 from joblib import Parallel, delayed
 
+from ser.audio import load_audio
+from ser.dataset import read_manifest
+
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "src"))
-from ser.data.audio import load_audio  # noqa: E402
-from ser.data.manifest import read_manifest  # noqa: E402
 
 
 def describe(path: Path, sr: int) -> dict:
@@ -42,7 +41,7 @@ def describe(path: Path, sr: int) -> dict:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--config", default="configs/data.yaml")
+    ap.add_argument("--config", default="configs/turev.yaml")
     args = ap.parse_args()
     cfg = yaml.safe_load(open(ROOT / args.config, encoding="utf-8"))
     sr = int(cfg["sample_rate"])
