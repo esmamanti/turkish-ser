@@ -11,9 +11,12 @@ Usage:
     python scripts/train_eval.py --feature emotion2vec --model logreg
     python scripts/train_eval.py --feature emotion2vec --model logreg --speaker-norm
 
---speaker-norm z-scores every feature within each speaker, using only that
-speaker's own clips (no labels). For a test speaker this needs a handful of
-unlabeled recordings of the same person, which a call-center setting has.
+--speaker-norm z-scores every feature within each speaker using that speaker's
+own clips. --ref-mode chooses which clips give the statistics (all, random,
+neutral, skewed; see reference_mask) to test how much of the gain survives
+when the reference audio is small or mostly neutral, as in a real call.
+
+    python scripts/train_eval.py --feature emotion2vec --model logreg --speaker-norm --ref-mode skewed --ref-k 20
 """
 import argparse
 import json
@@ -48,12 +51,43 @@ MODELS = {
 }
 
 
-def speaker_normalize(X: np.ndarray, speakers: np.ndarray) -> np.ndarray:
-    """Standardize features per speaker with that speaker's own mean and std."""
+def reference_mask(speakers, labels, mode: str, k: int, neutral: str, rng) -> np.ndarray:
+    """Pick, per speaker, the clips whose statistics are used for normalization.
+
+    all      every clip of the speaker (upper bound: emotions are balanced in TurEV-DB)
+    random   k random clips, labels unused (small unlabeled enrollment)
+    neutral  k clips of the neutral class (enrollment with calm speech)
+    skewed   k clips, ~70% neutral and the rest other emotions (a typical call)
+    A speaker with too few suitable clips falls back to all of its clips.
+    """
+    ref = np.zeros(len(speakers), dtype=bool)
+    for s in np.unique(speakers):
+        idx = np.flatnonzero(speakers == s)
+        if mode == "all":
+            pick = idx
+        elif mode == "random":
+            pick = rng.choice(idx, size=min(k, len(idx)), replace=False)
+        else:
+            neu = idx[labels[idx] == neutral]
+            oth = idx[labels[idx] != neutral]
+            n_neu = k if mode == "neutral" else int(round(0.7 * k))
+            n_oth = 0 if mode == "neutral" else k - n_neu
+            if len(neu) < n_neu or len(oth) < n_oth:
+                pick = idx
+            else:
+                pick = np.concatenate([rng.choice(neu, n_neu, replace=False),
+                                       rng.choice(oth, n_oth, replace=False)])
+        ref[pick] = True
+    return ref
+
+
+def speaker_normalize(X: np.ndarray, speakers: np.ndarray, ref: np.ndarray) -> np.ndarray:
+    """Standardize features per speaker with mean and std of that speaker's reference clips."""
     out = np.empty_like(X)
     for s in np.unique(speakers):
         m = speakers == s
-        mu, sd = X[m].mean(axis=0), X[m].std(axis=0)
+        r = m & ref
+        mu, sd = X[r].mean(axis=0), X[r].std(axis=0)
         out[m] = (X[m] - mu) / np.where(sd > 1e-8, sd, 1.0)
     return out
 
@@ -76,6 +110,10 @@ def main() -> None:
     ap.add_argument("--model", required=True, choices=sorted(MODELS))
     ap.add_argument("--loudness-norm", action="store_true")
     ap.add_argument("--speaker-norm", action="store_true", help="z-score features within each speaker")
+    ap.add_argument("--ref-mode", default="all", choices=["all", "random", "neutral", "skewed"],
+                    help="which clips of a speaker give the normalization statistics")
+    ap.add_argument("--ref-k", type=int, default=20, help="reference clips per speaker (not for --ref-mode all)")
+    ap.add_argument("--seed", type=int, default=0)
     args = ap.parse_args()
     cfg = yaml.safe_load(open(ROOT / args.config, encoding="utf-8"))
     labels = cfg["labels"]
@@ -89,7 +127,9 @@ def main() -> None:
     y = df.label.to_numpy()
     spk = df.speaker.to_numpy()
     if args.speaker_norm:
-        X = speaker_normalize(X, spk)
+        ref = reference_mask(spk, y, args.ref_mode, args.ref_k, cfg.get("neutral_label", "Calm"),
+                             np.random.default_rng(args.seed))
+        X = speaker_normalize(X, spk, ref)
 
     preds = np.empty(len(df), dtype=object)
     tested = np.zeros(len(df), dtype=bool)
@@ -110,7 +150,11 @@ def main() -> None:
     folds = pd.DataFrame(fold_rows)
     meta = {"feature": args.feature, "model": args.model, "loudness_norm": args.loudness_norm,
             "speaker_norm": args.speaker_norm}
-    name = f"{tag}{'_spknorm' if args.speaker_norm else ''}_{args.model}"
+    spk_tag = ""
+    if args.speaker_norm:
+        meta.update({"ref_mode": args.ref_mode, "ref_k": args.ref_k, "seed": args.seed})
+        spk_tag = "_spknorm" if args.ref_mode == "all" else f"_spknorm-{args.ref_mode}{args.ref_k}-s{args.seed}"
+    name = f"{tag}{spk_tag}_{args.model}"
     save_results(ROOT / cfg["results_dir"] / name, df, preds, tested, folds, labels, meta)
 
 

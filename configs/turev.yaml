@@ -10,3 +10,4 @@ train_only_speakers: ["1157"]
 name: turev
 features_dir: data/features
 results_dir: results
+neutral_label: Calm
