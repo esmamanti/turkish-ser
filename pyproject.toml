@@ -17,10 +17,11 @@ dependencies = [
     "joblib",
     "tqdm",
     "opensmile",
+    "matplotlib",
 ]
 
 [project.optional-dependencies]
-emotion2vec = ["funasr", "torch", "torchaudio", "huggingface_hub"]
+deep = ["torch", "torchaudio", "funasr", "huggingface_hub"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

@@ -12,7 +12,6 @@ Usage:
 """
 import argparse
 import json
-from datetime import datetime
 from pathlib import Path
 
 import numpy as np
@@ -26,7 +25,8 @@ from sklearn.preprocessing import StandardScaler
 from sklearn.svm import SVC
 
 from ser.dataset import read_manifest, read_splits
-from ser.metrics import bootstrap_ci, confusion, summarize
+from ser.metrics import summarize
+from ser.results import save_results
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -90,31 +90,8 @@ def main() -> None:
               f"macro-F1 {s['macro_f1']:.3f} | UAR {s['uar']:.3f}")
 
     folds = pd.DataFrame(fold_rows)
-    pooled = summarize(y[tested], preds[tested], labels)
-    ci = bootstrap_ci(y[tested], preds[tested], labels)
-    result = {
-        "feature": args.feature, "model": args.model, "loudness_norm": args.loudness_norm,
-        "macro_f1_mean": float(folds.macro_f1.mean()), "macro_f1_std": float(folds.macro_f1.std()),
-        "uar_mean": float(folds.uar.mean()), "uar_std": float(folds.uar.std()),
-        "pooled": pooled, "pooled_macro_f1_ci95": ci,
-    }
-
-    out = ROOT / cfg["results_dir"] / f"{tag}_{args.model}"
-    out.mkdir(parents=True, exist_ok=True)
-    folds.to_csv(out / "folds.csv", index=False)
-    pd.DataFrame({"path": df.path[tested], "speaker": spk[tested], "label": y[tested],
-                  "pred": preds[tested]}).to_csv(out / "predictions.csv", index=False)
-    pd.DataFrame(confusion(y[tested], preds[tested], labels), index=labels, columns=labels) \
-        .to_csv(out / "confusion.csv")
-    result["created"] = datetime.now().isoformat(timespec="seconds")
-    (out / "metrics.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
-
-    print(f"\n{args.model} on {tag}")
-    print(f"macro-F1 {result['macro_f1_mean']:.3f} ± {result['macro_f1_std']:.3f} | "
-          f"UAR {result['uar_mean']:.3f} ± {result['uar_std']:.3f} (mean ± std over speakers)")
-    print(f"pooled macro-F1 {pooled['macro_f1']:.3f}, 95% CI [{ci[0]:.3f}, {ci[1]:.3f}]")
-    print("recall:", {k: round(v, 2) for k, v in pooled["recall"].items()})
-    print(f"-> {out.relative_to(ROOT)}")
+    meta = {"feature": args.feature, "model": args.model, "loudness_norm": args.loudness_norm}
+    save_results(ROOT / cfg["results_dir"] / f"{tag}_{args.model}", df, preds, tested, folds, labels, meta)
 
 
 if __name__ == "__main__":
