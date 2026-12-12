@@ -52,6 +52,7 @@ def main() -> None:
         name = mfile.parent.name.removeprefix(f"{cfg['name']}_")
         rows.append({
             "experiment": name, "feature": m["feature"], "model": m["model"], "loudness_norm": m["loudness_norm"],
+            "speaker_norm": m.get("speaker_norm", False),
             "macro_f1": round(m["macro_f1_mean"], 3), "macro_f1_std": round(m["macro_f1_std"], 3),
             "uar": round(m["uar_mean"], 3), "uar_std": round(m["uar_std"], 3),
             "pooled_macro_f1": round(m["pooled"]["macro_f1"], 3),
@@ -66,7 +67,7 @@ def main() -> None:
     summary = pd.DataFrame(rows).sort_values("pooled_macro_f1", ascending=False)
     summary.to_csv(res_dir / "summary.csv", index=False)
     pd.set_option("display.width", 200)
-    print(summary.drop(columns=["feature", "model", "loudness_norm"]).to_string(index=False))
+    print(summary.drop(columns=["feature", "model", "loudness_norm", "speaker_norm"]).to_string(index=False))
 
     best = summary.experiment.iloc[0]
     paired = []

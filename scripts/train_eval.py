@@ -9,6 +9,11 @@ Usage:
     python scripts/train_eval.py --feature egemaps --model svm
     python scripts/train_eval.py --feature egemaps --model svm --loudness-norm
     python scripts/train_eval.py --feature emotion2vec --model logreg
+    python scripts/train_eval.py --feature emotion2vec --model logreg --speaker-norm
+
+--speaker-norm z-scores every feature within each speaker, using only that
+speaker's own clips (no labels). For a test speaker this needs a handful of
+unlabeled recordings of the same person, which a call-center setting has.
 """
 import argparse
 import json
@@ -43,6 +48,16 @@ MODELS = {
 }
 
 
+def speaker_normalize(X: np.ndarray, speakers: np.ndarray) -> np.ndarray:
+    """Standardize features per speaker with that speaker's own mean and std."""
+    out = np.empty_like(X)
+    for s in np.unique(speakers):
+        m = speakers == s
+        mu, sd = X[m].mean(axis=0), X[m].std(axis=0)
+        out[m] = (X[m] - mu) / np.where(sd > 1e-8, sd, 1.0)
+    return out
+
+
 def fit(model_name: str, X, y, groups):
     build, grid = MODELS[model_name]
     if not grid:
@@ -60,6 +75,7 @@ def main() -> None:
     ap.add_argument("--feature", required=True)
     ap.add_argument("--model", required=True, choices=sorted(MODELS))
     ap.add_argument("--loudness-norm", action="store_true")
+    ap.add_argument("--speaker-norm", action="store_true", help="z-score features within each speaker")
     args = ap.parse_args()
     cfg = yaml.safe_load(open(ROOT / args.config, encoding="utf-8"))
     labels = cfg["labels"]
@@ -72,6 +88,8 @@ def main() -> None:
     X = np.nan_to_num(feats["X"])
     y = df.label.to_numpy()
     spk = df.speaker.to_numpy()
+    if args.speaker_norm:
+        X = speaker_normalize(X, spk)
 
     preds = np.empty(len(df), dtype=object)
     tested = np.zeros(len(df), dtype=bool)
@@ -90,8 +108,10 @@ def main() -> None:
               f"macro-F1 {s['macro_f1']:.3f} | UAR {s['uar']:.3f}")
 
     folds = pd.DataFrame(fold_rows)
-    meta = {"feature": args.feature, "model": args.model, "loudness_norm": args.loudness_norm}
-    save_results(ROOT / cfg["results_dir"] / f"{tag}_{args.model}", df, preds, tested, folds, labels, meta)
+    meta = {"feature": args.feature, "model": args.model, "loudness_norm": args.loudness_norm,
+            "speaker_norm": args.speaker_norm}
+    name = f"{tag}{'_spknorm' if args.speaker_norm else ''}_{args.model}"
+    save_results(ROOT / cfg["results_dir"] / name, df, preds, tested, folds, labels, meta)
 
 
 if __name__ == "__main__":

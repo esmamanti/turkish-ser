@@ -52,6 +52,7 @@ python scripts\extract_features.py --feature egemaps --loudness-norm
 python scripts\train_eval.py --feature egemaps --model majority
 python scripts\train_eval.py --feature egemaps --model svm
 python scripts\train_eval.py --feature egemaps --model svm --loudness-norm
+python scripts\train_eval.py --feature egemaps --model svm --speaker-norm   # konuşmacı içi z-skor
 ```
 
 Derin modeller (emotion2vec, CNN-BiLSTM) için ek paketler; model önbelleği D'de:
