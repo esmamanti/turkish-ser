@@ -11,6 +11,8 @@ Usage:
     python scripts/train_eval.py --feature emotion2vec --model logreg
     python scripts/train_eval.py --feature emotion2vec --model logreg --speaker-norm
     python scripts/train_eval.py --feature emotion2vec --model logreg --task arousal
+    python scripts/train_eval.py --feature egemaps,emotion2vec --model logreg --loudness-norm --speaker-norm
+    python scripts/train_eval.py --feature egemaps,emotion2vec --model svm,logreg --fusion late --loudness-norm --speaker-norm
 
 --speaker-norm z-scores every feature within each speaker using that speaker's
 own clips. --ref-mode chooses which clips give the statistics (all, random,
@@ -94,13 +96,16 @@ def speaker_normalize(X: np.ndarray, speakers: np.ndarray, ref: np.ndarray) -> n
     return out
 
 
-def fit(model_name: str, X, y, groups):
+def fit(model_name: str, X, y, groups, proba: bool = False):
     build, grid = MODELS[model_name]
+    est = build()
+    if proba and model_name == "svm":
+        est.set_params(svc__probability=True)  # needed for late fusion
     if not grid:
-        return build().fit(X, y), {}
+        return est.fit(X, y), {}
     # Inner CV grouped by speaker so tuning never sees a speaker twice
     inner = GroupKFold(n_splits=min(4, len(set(groups))))
-    search = GridSearchCV(build(), grid, scoring="f1_macro", cv=inner, n_jobs=-1)
+    search = GridSearchCV(est, grid, scoring="f1_macro", cv=inner, n_jobs=-1)
     search.fit(X, y, groups=groups)
     return search.best_estimator_, search.best_params_
 
@@ -108,8 +113,12 @@ def fit(model_name: str, X, y, groups):
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", default="configs/turev.yaml")
-    ap.add_argument("--feature", required=True)
-    ap.add_argument("--model", required=True, choices=sorted(MODELS))
+    ap.add_argument("--feature", required=True,
+                    help="one feature, or several joined by commas for fusion: egemaps,emotion2vec")
+    ap.add_argument("--model", required=True,
+                    help=f"one of {sorted(MODELS)}; for --fusion late one per feature, e.g. svm,logreg")
+    ap.add_argument("--fusion", default="early", choices=["early", "late"],
+                    help="early: concatenate features; late: average class probabilities of per-feature models")
     ap.add_argument("--loudness-norm", action="store_true")
     ap.add_argument("--speaker-norm", action="store_true", help="z-score features within each speaker")
     ap.add_argument("--ref-mode", default="all", choices=["all", "random", "neutral", "skewed"],
@@ -123,18 +132,32 @@ def main() -> None:
     labels = task_labels(args.task, cfg["labels"])
 
     df = read_manifest(ROOT / cfg["manifest"])
-    tag = f"{cfg['name']}_{args.feature}{'_norm' if args.loudness_norm else ''}"
-    feats = np.load(ROOT / cfg["features_dir"] / f"{tag}.npz", allow_pickle=True)
-    if list(feats["paths"]) != list(df.path):
-        raise SystemExit("Feature file does not match the manifest; re-run extract_features.py")
-    X = np.nan_to_num(feats["X"])
+    features = args.feature.split(",")
+    models = args.model.split(",")
+    late = args.fusion == "late" and len(features) > 1
+    if late and len(models) != len(features):
+        raise SystemExit("--fusion late needs one model per feature, e.g. --model svm,logreg")
+    if not late and len(models) != 1:
+        raise SystemExit("Give a single --model unless --fusion late")
+    for m in models:
+        if m not in MODELS:
+            raise SystemExit(f"Unknown model {m}; choose from {sorted(MODELS)}")
+    norm_tag = "_norm" if args.loudness_norm else ""
+    blocks = []
+    for f in features:
+        feats = np.load(ROOT / cfg["features_dir"] / f"{cfg['name']}_{f}{norm_tag}.npz", allow_pickle=True)
+        if list(feats["paths"]) != list(df.path):
+            raise SystemExit(f"Feature file for {f} does not match the manifest; re-run extract_features.py")
+        blocks.append(np.nan_to_num(feats["X"]).astype(np.float32))
+    tag = f"{cfg['name']}_{'+'.join(features)}{norm_tag}"
     emotion = df.label.to_numpy()
     y = map_labels(args.task, emotion)
     spk = df.speaker.to_numpy()
     if args.speaker_norm:
         ref = reference_mask(spk, emotion, args.ref_mode, args.ref_k, cfg.get("neutral_label", "Calm"),
                              np.random.default_rng(args.seed))
-        X = speaker_normalize(X, spk, ref)
+        blocks = [speaker_normalize(B, spk, ref) for B in blocks]
+    X = np.hstack(blocks)  # early fusion (a single block stays as it is)
 
     preds = np.empty(len(df), dtype=object)
     tested = np.zeros(len(df), dtype=bool)
@@ -142,8 +165,17 @@ def main() -> None:
     for fold in read_splits(ROOT / cfg["splits"]):
         tr = np.isin(spk, fold["train_speakers"])
         te = np.isin(spk, fold["test_speakers"])
-        model, params = fit(args.model, X[tr], y[tr], spk[tr])
-        preds[te] = model.predict(X[te])
+        if late:
+            probs, params = 0, {}
+            for f, m, B in zip(features, models, blocks):
+                est, p = fit(m, B[tr], y[tr], spk[tr], proba=True)
+                order = [list(est.classes_).index(c) for c in labels]
+                probs = probs + est.predict_proba(B[te])[:, order] / len(blocks)
+                params[f] = p
+            preds[te] = np.asarray(labels, dtype=object)[np.argmax(probs, axis=1)]
+        else:
+            model, params = fit(models[0], X[tr], y[tr], spk[tr])
+            preds[te] = model.predict(X[te])
         tested |= te
         s = summarize(y[te], preds[te], labels)
         fold_rows.append({"fold": fold["fold"], "speaker": ",".join(fold["test_speakers"]),
@@ -153,14 +185,15 @@ def main() -> None:
               f"macro-F1 {s['macro_f1']:.3f} | UAR {s['uar']:.3f}")
 
     folds = pd.DataFrame(fold_rows)
-    meta = {"feature": args.feature, "model": args.model, "loudness_norm": args.loudness_norm,
+    meta = {"feature": args.feature, "model": args.model, "fusion": args.fusion if len(features) > 1 else None, "loudness_norm": args.loudness_norm,
             "speaker_norm": args.speaker_norm, "task": args.task}
     spk_tag = ""
     if args.speaker_norm:
         meta.update({"ref_mode": args.ref_mode, "ref_k": args.ref_k, "seed": args.seed})
         spk_tag = "_spknorm" if args.ref_mode == "all" else f"_spknorm-{args.ref_mode}{args.ref_k}-s{args.seed}"
     task_tag = "" if args.task == "emotion4" else f"_{args.task}"
-    name = f"{tag}{spk_tag}_{args.model}{task_tag}"
+    model_tag = "+".join(models) + ("_late" if late else "")
+    name = f"{tag}{spk_tag}_{model_tag}{task_tag}"
     save_results(ROOT / cfg["results_dir"] / name, df, preds, tested, folds, labels, meta, y=y)
 
 

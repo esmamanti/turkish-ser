@@ -69,6 +69,10 @@ python scripts\train_cnn.py --loudness-norm
 
 python scripts\compare.py                    # results\summary.csv + confusion_matrices.png
 
+# Füzyon: erken (özellikleri birleştir) ve geç (olasılıkları ortala)
+python scripts\train_eval.py --feature egemaps,emotion2vec --model logreg --loudness-norm --speaker-norm
+python scripts\train_eval.py --feature egemaps,emotion2vec --model svm,logreg --fusion late --loudness-norm --speaker-norm
+
 # İkili görevler: arousal (High/Low), valence (Positive/Negative)
 python scripts\train_eval.py --feature emotion2vec --model logreg --speaker-norm --task arousal
 python scripts\compare.py --task arousal
