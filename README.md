@@ -18,7 +18,9 @@ turkish-ser/
 ├── scripts/            # çalıştırılabilir adımlar
 ├── src/ser/            # ortak kod (pip install -e . ile kurulur)
 │   ├── audio.py        # ses okuma, yeniden örnekleme, seviye normalizasyonu
-│   └── dataset.py      # manifest ve split okuma
+│   ├── dataset.py      # manifest ve split okuma
+│   ├── features.py     # eGeMAPS, emotion2vec
+│   └── metrics.py      # Macro-F1, UAR, karışıklık matrisi, bootstrap CI
 ├── data/               # yerel, git'e girmez
 └── results/            # yerel, git'e girmez
 ```
@@ -39,6 +41,24 @@ pip install -r requirements.txt
 ```powershell
 python scripts\prepare_turev.py      # manifest, 16 kHz kopya, LOSO split
 python scripts\inspect_dataset.py    # akustik inceleme (isteğe bağlı)
+
+# Özellikler bir kez çıkarılır, data\features\ altına kaydedilir
+python scripts\extract_features.py --feature egemaps
+python scripts\extract_features.py --feature egemaps --loudness-norm
+
+# Leave-one-speaker-out eğitim + değerlendirme, sonuçlar results\ altına
+python scripts\train_eval.py --feature egemaps --model majority
+python scripts\train_eval.py --feature egemaps --model svm
+python scripts\train_eval.py --feature egemaps --model svm --loudness-norm
+```
+
+emotion2vec için ek paketler ve model önbelleğini D'ye almak:
+
+```powershell
+pip install -e .[emotion2vec]
+$env:HF_HOME = "D:\hf_cache"
+python scripts\extract_features.py --feature emotion2vec
+python scripts\train_eval.py --feature emotion2vec --model logreg
 ```
 
 `prepare_turev.py` şunları üretir:

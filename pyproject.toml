@@ -19,5 +19,8 @@ dependencies = [
     "opensmile",
 ]
 
+[project.optional-dependencies]
+emotion2vec = ["funasr", "torch", "torchaudio", "huggingface_hub"]
+
 [tool.setuptools.packages.find]
 where = ["src"]
