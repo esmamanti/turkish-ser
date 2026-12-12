@@ -5,8 +5,14 @@
   between the best experiment and each other one, on the same test clips
 - results/confusion_matrices.png : row-normalized confusion matrices
 
+For the 4-class task the table also shows arousal and valence UAR obtained by
+collapsing the 4-class predictions, to compare with models trained directly
+on the binary tasks (python scripts/compare.py --task arousal).
+
 Usage:
     python scripts/compare.py
+    python scripts/compare.py --task arousal
+    python scripts/compare.py --task valence
 """
 import argparse
 import json
@@ -18,6 +24,7 @@ import pandas as pd
 import yaml
 
 from ser.metrics import summarize
+from ser.tasks import TASKS, map_labels, task_labels
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
@@ -41,15 +48,24 @@ def paired_bootstrap(a: pd.DataFrame, b: pd.DataFrame, labels, n_boot=2000, seed
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", default="configs/turev.yaml")
+    ap.add_argument("--task", default="emotion4", choices=sorted(TASKS))
     args = ap.parse_args()
     cfg = yaml.safe_load(open(ROOT / args.config, encoding="utf-8"))
-    labels = cfg["labels"]
+    labels = task_labels(args.task, cfg["labels"])
     res_dir = ROOT / cfg["results_dir"]
 
     rows, preds = [], {}
     for mfile in sorted(res_dir.glob(f"{cfg['name']}_*/metrics.json")):
         m = json.loads(mfile.read_text(encoding="utf-8"))
+        if m.get("task", "emotion4") != args.task:
+            continue
         name = mfile.parent.name.removeprefix(f"{cfg['name']}_")
+        pr = pd.read_csv(mfile.parent / "predictions.csv")
+        collapsed = {}
+        if args.task == "emotion4":
+            for t in ("arousal", "valence"):
+                s = summarize(map_labels(t, pr.label), map_labels(t, pr.pred), task_labels(t, cfg["labels"]))
+                collapsed[f"{t}_uar_from4"] = round(s["uar"], 3)
         rows.append({
             "experiment": name, "feature": m["feature"], "model": m["model"], "loudness_norm": m["loudness_norm"],
             "speaker_norm": m.get("speaker_norm", False),
@@ -58,14 +74,16 @@ def main() -> None:
             "pooled_macro_f1": round(m["pooled"]["macro_f1"], 3),
             "ci95": f"[{m['pooled_macro_f1_ci95'][0]:.3f}, {m['pooled_macro_f1_ci95'][1]:.3f}]",
             **{f"recall_{k}": round(v, 2) for k, v in m["pooled"]["recall"].items()},
+            **collapsed,
         })
-        preds[name] = pd.read_csv(mfile.parent / "predictions.csv")
+        preds[name] = pr
     if not rows:
         raise SystemExit(f"No results found in {res_dir}")
 
     # Rank by pooled macro-F1: the paired test below is computed on the same pooled predictions
     summary = pd.DataFrame(rows).sort_values("pooled_macro_f1", ascending=False)
-    summary.to_csv(res_dir / "summary.csv", index=False)
+    suffix = "" if args.task == "emotion4" else f"_{args.task}"
+    summary.to_csv(res_dir / f"summary{suffix}.csv", index=False)
     pd.set_option("display.width", 200)
     print(summary.drop(columns=["feature", "model", "loudness_norm", "speaker_norm"]).to_string(index=False))
 
@@ -77,7 +95,7 @@ def main() -> None:
                        "ci95": f"[{lo:.3f}, {hi:.3f}]", "p_diff_le_0": round(p, 4)})
     if paired:
         paired = pd.DataFrame(paired)
-        paired.to_csv(res_dir / "paired_vs_best.csv", index=False)
+        paired.to_csv(res_dir / f"paired_vs_best{suffix}.csv", index=False)
         print(f"\nPaired bootstrap vs best ({best}):")
         print(paired.drop(columns="best").to_string(index=False))
 
@@ -100,8 +118,8 @@ def main() -> None:
     for ax in list(axes.flat)[n:]:
         ax.axis("off")
     fig.tight_layout()
-    fig.savefig(res_dir / "confusion_matrices.png", dpi=150)
-    print(f"\n-> {res_dir / 'summary.csv'}\n-> {res_dir / 'confusion_matrices.png'}")
+    fig.savefig(res_dir / f"confusion_matrices{suffix}.png", dpi=150)
+    print(f"\n-> {res_dir / f'summary{suffix}.csv'}\n-> {res_dir / f'confusion_matrices{suffix}.png'}")
 
 
 if __name__ == "__main__":

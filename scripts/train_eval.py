@@ -10,6 +10,7 @@ Usage:
     python scripts/train_eval.py --feature egemaps --model svm --loudness-norm
     python scripts/train_eval.py --feature emotion2vec --model logreg
     python scripts/train_eval.py --feature emotion2vec --model logreg --speaker-norm
+    python scripts/train_eval.py --feature emotion2vec --model logreg --task arousal
 
 --speaker-norm z-scores every feature within each speaker using that speaker's
 own clips. --ref-mode chooses which clips give the statistics (all, random,
@@ -35,6 +36,7 @@ from sklearn.svm import SVC
 from ser.dataset import read_manifest, read_splits
 from ser.metrics import summarize
 from ser.results import save_results
+from ser.tasks import TASKS, map_labels, task_labels
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -114,9 +116,11 @@ def main() -> None:
                     help="which clips of a speaker give the normalization statistics")
     ap.add_argument("--ref-k", type=int, default=20, help="reference clips per speaker (not for --ref-mode all)")
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--task", default="emotion4", choices=sorted(TASKS),
+                    help="emotion4, or binary arousal (High/Low) / valence (Positive/Negative)")
     args = ap.parse_args()
     cfg = yaml.safe_load(open(ROOT / args.config, encoding="utf-8"))
-    labels = cfg["labels"]
+    labels = task_labels(args.task, cfg["labels"])
 
     df = read_manifest(ROOT / cfg["manifest"])
     tag = f"{cfg['name']}_{args.feature}{'_norm' if args.loudness_norm else ''}"
@@ -124,10 +128,11 @@ def main() -> None:
     if list(feats["paths"]) != list(df.path):
         raise SystemExit("Feature file does not match the manifest; re-run extract_features.py")
     X = np.nan_to_num(feats["X"])
-    y = df.label.to_numpy()
+    emotion = df.label.to_numpy()
+    y = map_labels(args.task, emotion)
     spk = df.speaker.to_numpy()
     if args.speaker_norm:
-        ref = reference_mask(spk, y, args.ref_mode, args.ref_k, cfg.get("neutral_label", "Calm"),
+        ref = reference_mask(spk, emotion, args.ref_mode, args.ref_k, cfg.get("neutral_label", "Calm"),
                              np.random.default_rng(args.seed))
         X = speaker_normalize(X, spk, ref)
 
@@ -149,13 +154,14 @@ def main() -> None:
 
     folds = pd.DataFrame(fold_rows)
     meta = {"feature": args.feature, "model": args.model, "loudness_norm": args.loudness_norm,
-            "speaker_norm": args.speaker_norm}
+            "speaker_norm": args.speaker_norm, "task": args.task}
     spk_tag = ""
     if args.speaker_norm:
         meta.update({"ref_mode": args.ref_mode, "ref_k": args.ref_k, "seed": args.seed})
         spk_tag = "_spknorm" if args.ref_mode == "all" else f"_spknorm-{args.ref_mode}{args.ref_k}-s{args.seed}"
-    name = f"{tag}{spk_tag}_{args.model}"
-    save_results(ROOT / cfg["results_dir"] / name, df, preds, tested, folds, labels, meta)
+    task_tag = "" if args.task == "emotion4" else f"_{args.task}"
+    name = f"{tag}{spk_tag}_{args.model}{task_tag}"
+    save_results(ROOT / cfg["results_dir"] / name, df, preds, tested, folds, labels, meta, y=y)
 
 
 if __name__ == "__main__":

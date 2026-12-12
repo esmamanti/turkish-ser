@@ -10,9 +10,12 @@ from ser.metrics import bootstrap_ci, confusion, summarize
 
 
 def save_results(out: Path, df: pd.DataFrame, preds: np.ndarray, tested: np.ndarray,
-                 folds: pd.DataFrame, labels: list[str], meta: dict) -> dict:
-    """Save folds.csv, predictions.csv, confusion.csv and metrics.json under `out`."""
-    y = df.label.to_numpy()
+                 folds: pd.DataFrame, labels: list[str], meta: dict, y: np.ndarray | None = None) -> dict:
+    """Save folds.csv, predictions.csv, confusion.csv and metrics.json under `out`.
+
+    `y` holds the targets of the task (defaults to the emotion labels in df).
+    """
+    y = df.label.to_numpy() if y is None else np.asarray(y, dtype=object)
     pooled = summarize(y[tested], preds[tested], labels)
     ci = bootstrap_ci(y[tested], preds[tested], labels)
     result = {
@@ -24,7 +27,7 @@ def save_results(out: Path, df: pd.DataFrame, preds: np.ndarray, tested: np.ndar
     }
     out.mkdir(parents=True, exist_ok=True)
     folds.to_csv(out / "folds.csv", index=False)
-    pd.DataFrame({"path": df.path[tested], "speaker": df.speaker[tested], "label": y[tested],
+    pd.DataFrame({"path": df.path[tested], "speaker": df.speaker[tested], "emotion": df.label[tested], "label": y[tested],
                   "pred": preds[tested]}).to_csv(out / "predictions.csv", index=False)
     pd.DataFrame(confusion(y[tested], preds[tested], labels), index=labels, columns=labels) \
         .to_csv(out / "confusion.csv")

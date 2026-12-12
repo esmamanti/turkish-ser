@@ -21,6 +21,7 @@ turkish-ser/
 │   ├── dataset.py      # manifest ve split okuma
 │   ├── features.py     # eGeMAPS, emotion2vec
 │   ├── models.py       # CNN-BiLSTM
+│   ├── tasks.py        # emotion4, arousal, valence etiket eşlemeleri
 │   ├── metrics.py      # Macro-F1, UAR, karışıklık matrisi, bootstrap CI
 │   └── results.py      # tüm deneyler için ortak sonuç kaydı
 ├── data/               # yerel, git'e girmez
@@ -67,6 +68,10 @@ python scripts\train_cnn.py                  # log-mel + CNN-BiLSTM
 python scripts\train_cnn.py --loudness-norm
 
 python scripts\compare.py                    # results\summary.csv + confusion_matrices.png
+
+# İkili görevler: arousal (High/Low), valence (Positive/Negative)
+python scripts\train_eval.py --feature emotion2vec --model logreg --speaker-norm --task arousal
+python scripts\compare.py --task arousal
 ```
 
 `prepare_turev.py` şunları üretir:
