@@ -21,7 +21,9 @@ turkish-ser/
 │   ├── dataset.py      # manifest ve split okuma
 │   ├── features.py     # eGeMAPS, MFCC istatistikleri, emotion2vec
 │   ├── classifiers.py  # duygu başına GMM sınıflandırıcı
-│   ├── models.py       # CNN-BiLSTM
+│   ├── models.py       # CNN-BiLSTM, LLD BiGRU / 1D-CNN, Whisper ince ayarı
+│   ├── nn_train.py     # sinir ağları için ortak LOSO eğitim döngüsü
+│   ├── nn_cli.py       # sinir ağı scriptlerinin ortak argümanları
 │   ├── tasks.py        # emotion4, arousal, valence etiket eşlemeleri
 │   ├── metrics.py      # Macro-F1, UAR, karışıklık matrisi, bootstrap CI
 │   └── results.py      # tüm deneyler için ortak sonuç kaydı
@@ -93,6 +95,12 @@ python scripts\extract_features.py --feature emotion2vec_plus_large --loudness-n
 python scripts\extract_features.py --feature whisper_small --loudness-norm       # (n, katman, boyut)
 python scripts\layer_probe.py --feature whisper_small --loudness-norm --speaker-norm
 python scripts\train_eval.py --feature whisper_small@8 --model logreg --loudness-norm --speaker-norm
+
+# Sinir ağları (ortak eğitim döngüsü: src/ser/nn_train.py)
+python scripts\train_cnn.py --loudness-norm --speaker-norm --seeds 0 1 2 3 4 --mixup 0.4   # log-mel CNN-BiLSTM
+python scripts\train_seq.py --model gru --loudness-norm --speaker-norm                    # eGeMAPS LLD + BiGRU
+python scripts\train_seq.py --model cnn1d --loudness-norm --speaker-norm                  # eGeMAPS LLD + 1D-CNN
+python scripts\finetune_whisper.py --train-layers 2 --loudness-norm                       # GPU önerilir
 
 # İkili görevler: arousal (High/Low), valence (Positive/Negative)
 python scripts\train_eval.py --feature emotion2vec --model logreg --speaker-norm --task arousal
