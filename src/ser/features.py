@@ -10,15 +10,20 @@ from typing import Iterable
 import numpy as np
 from tqdm import tqdm
 
-from ser.audio import load_audio, rms_normalize
+import zlib
+
+from ser.audio import load_audio, rms_normalize, telephone
 
 
-def _load(path: str | Path, sr: int, loudness_norm: bool) -> np.ndarray:
+def _load(path: str | Path, sr: int, loudness_norm: bool, channel: str = "clean") -> np.ndarray:
     y = load_audio(path, sr=sr)
+    if channel == "telephone":
+        # Seed from the file name so every run degrades a clip the same way
+        y = telephone(y, sr, seed=zlib.crc32(Path(path).name.encode()))
     return rms_normalize(y) if loudness_norm else y
 
 
-def egemaps(paths: Iterable[str | Path], sr: int = 16000, loudness_norm: bool = False) -> tuple[np.ndarray, list[str]]:
+def egemaps(paths: Iterable[str | Path], sr: int = 16000, loudness_norm: bool = False, channel: str = "clean") -> tuple[np.ndarray, list[str]]:
     """eGeMAPSv02 functionals (88 features) via openSMILE."""
     import opensmile
 
@@ -28,7 +33,7 @@ def egemaps(paths: Iterable[str | Path], sr: int = 16000, loudness_norm: bool = 
     )
     rows = []
     for p in tqdm(list(paths), desc="egemaps"):
-        y = _load(p, sr, loudness_norm)
+        y = _load(p, sr, loudness_norm, channel)
         rows.append(smile.process_signal(y, sr).to_numpy()[0])
     return np.asarray(rows, dtype=np.float32), list(smile.feature_names)
 
@@ -37,6 +42,7 @@ def emotion2vec(
     paths: Iterable[str | Path],
     sr: int = 16000,
     loudness_norm: bool = False,
+    channel: str = "clean",
     model_id: str = "emotion2vec/emotion2vec_base",
     hub: str = "hf",
     device: str = "cpu",
@@ -52,7 +58,7 @@ def emotion2vec(
     model = AutoModel(model=model_id, hub=hub, device=device, disable_update=True)
     rows = []
     for p in tqdm(list(paths), desc="emotion2vec"):
-        y = _load(p, sr, loudness_norm)
+        y = _load(p, sr, loudness_norm, channel)
         res = model.generate(y, granularity="utterance", extract_embedding=True)
         rows.append(np.asarray(res[0]["feats"], dtype=np.float32).reshape(-1))
     X = np.stack(rows)

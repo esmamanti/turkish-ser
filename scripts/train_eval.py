@@ -13,6 +13,8 @@ Usage:
     python scripts/train_eval.py --feature emotion2vec --model logreg --task arousal
     python scripts/train_eval.py --feature egemaps,emotion2vec --model logreg --loudness-norm --speaker-norm
     python scripts/train_eval.py --feature egemaps,emotion2vec --model svm,logreg --fusion late --loudness-norm --speaker-norm
+    python scripts/train_eval.py --feature emotion2vec --model logreg --speaker-norm --word-holdout 5 --word-holdout-mode unseen
+    python scripts/train_eval.py --feature emotion2vec --model logreg --speaker-norm --train-channel clean --test-channel telephone
 
 --speaker-norm z-scores every feature within each speaker using that speaker's
 own clips. --ref-mode chooses which clips give the statistics (all, random,
@@ -127,6 +129,12 @@ def main() -> None:
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--task", default="emotion4", choices=sorted(TASKS),
                     help="emotion4, or binary arousal (High/Low) / valence (Positive/Negative)")
+    ap.add_argument("--word-holdout", type=int, default=0,
+                    help="K > 0: split words into K groups inside each speaker fold (see --word-holdout-mode)")
+    ap.add_argument("--word-holdout-mode", default="unseen", choices=["unseen", "seen"],
+                    help="unseen: test words never appear in training; seen: same test clips, all words trained")
+    ap.add_argument("--train-channel", default="clean", choices=["clean", "telephone", "both"])
+    ap.add_argument("--test-channel", default="clean", choices=["clean", "telephone"])
     args = ap.parse_args()
     cfg = yaml.safe_load(open(ROOT / args.config, encoding="utf-8"))
     labels = task_labels(args.task, cfg["labels"])
@@ -143,39 +151,75 @@ def main() -> None:
         if m not in MODELS:
             raise SystemExit(f"Unknown model {m}; choose from {sorted(MODELS)}")
     norm_tag = "_norm" if args.loudness_norm else ""
-    blocks = []
-    for f in features:
-        feats = np.load(ROOT / cfg["features_dir"] / f"{cfg['name']}_{f}{norm_tag}.npz", allow_pickle=True)
-        if list(feats["paths"]) != list(df.path):
-            raise SystemExit(f"Feature file for {f} does not match the manifest; re-run extract_features.py")
-        blocks.append(np.nan_to_num(feats["X"]).astype(np.float32))
-    tag = f"{cfg['name']}_{'+'.join(features)}{norm_tag}"
     emotion = df.label.to_numpy()
     y = map_labels(args.task, emotion)
     spk = df.speaker.to_numpy()
+    ref = None
     if args.speaker_norm:
         ref = reference_mask(spk, emotion, args.ref_mode, args.ref_k, cfg.get("neutral_label", "Calm"),
                              np.random.default_rng(args.seed))
-        blocks = [speaker_normalize(B, spk, ref) for B in blocks]
-    X = np.hstack(blocks)  # early fusion (a single block stays as it is)
+
+    def load_blocks(channel: str) -> list[np.ndarray]:
+        """Feature blocks for one channel; speaker statistics come from that channel's audio."""
+        tel = "_tel" if channel == "telephone" else ""
+        out = []
+        for f in features:
+            path = ROOT / cfg["features_dir"] / f"{cfg['name']}_{f}{norm_tag}{tel}.npz"
+            feats = np.load(path, allow_pickle=True)
+            if list(feats["paths"]) != list(df.path):
+                raise SystemExit(f"{path.name} does not match the manifest; re-run extract_features.py")
+            B = np.nan_to_num(feats["X"]).astype(np.float32)
+            out.append(speaker_normalize(B, spk, ref) if ref is not None else B)
+        return out
+
+    train_channels = ["clean", "telephone"] if args.train_channel == "both" else [args.train_channel]
+    channels = {c: load_blocks(c) for c in set(train_channels) | {args.test_channel}}
+    tag = f"{cfg['name']}_{'+'.join(features)}{norm_tag}"
+
+    def train_predict(tr: np.ndarray, te: np.ndarray):
+        """Fit on rows `tr` (stacked over the training channels), predict rows `te`."""
+        Btr = [np.vstack([channels[c][b][tr] for c in train_channels]) for b in range(len(features))]
+        Bte = [channels[args.test_channel][b][te] for b in range(len(features))]
+        ytr = np.concatenate([y[tr]] * len(train_channels))
+        gtr = np.concatenate([spk[tr]] * len(train_channels))
+        if late:
+            probs, params = 0, {}
+            for f, m, Xtr, Xte in zip(features, models, Btr, Bte):
+                est, p = fit(m, Xtr, ytr, gtr, proba=True)
+                order = [list(est.classes_).index(c) for c in labels]
+                probs = probs + est.predict_proba(Xte)[:, order] / len(features)
+                params[f] = p
+            return np.asarray(labels, dtype=object)[np.argmax(probs, axis=1)], params
+        model, params = fit(models[0], np.hstack(Btr), ytr, gtr)  # early fusion = concatenation
+        return model.predict(np.hstack(Bte)), params
+
+    words = df.word.to_numpy() if "word" in df.columns else None
+    if args.word_holdout and words is None:
+        raise SystemExit("--word-holdout needs a 'word' column in the manifest")
+    if args.word_holdout:
+        # Deterministic assignment of every word to one of K groups
+        uniq = np.array(sorted(set(words)))
+        np.random.default_rng(args.seed).shuffle(uniq)
+        group_of = {w: i % args.word_holdout for i, w in enumerate(uniq)}
+        word_group = np.array([group_of[w] for w in words])
 
     preds = np.empty(len(df), dtype=object)
     tested = np.zeros(len(df), dtype=bool)
     fold_rows = []
     for fold in read_splits(ROOT / cfg["splits"]):
-        tr = np.isin(spk, fold["train_speakers"])
-        te = np.isin(spk, fold["test_speakers"])
-        if late:
-            probs, params = 0, {}
-            for f, m, B in zip(features, models, blocks):
-                est, p = fit(m, B[tr], y[tr], spk[tr], proba=True)
-                order = [list(est.classes_).index(c) for c in labels]
-                probs = probs + est.predict_proba(B[te])[:, order] / len(blocks)
-                params[f] = p
-            preds[te] = np.asarray(labels, dtype=object)[np.argmax(probs, axis=1)]
+        tr_spk = np.isin(spk, fold["train_speakers"])
+        te_spk = np.isin(spk, fold["test_speakers"])
+        if args.word_holdout:
+            # Test words are removed from training (unseen) or kept (seen, from other speakers);
+            # the test clips are identical in both settings, so results pair up.
+            params = {}
+            for g in range(args.word_holdout):
+                te = te_spk & (word_group == g)
+                tr = tr_spk & (word_group != g) if args.word_holdout_mode == "unseen" else tr_spk
+                preds[te], params[f"group{g}"] = train_predict(tr, te)
         else:
-            model, params = fit(models[0], X[tr], y[tr], spk[tr])
-            preds[te] = model.predict(X[te])
+            preds[te_spk], params = train_predict(tr_spk, te_spk)
+        te = te_spk
         tested |= te
         s = summarize(y[te], preds[te], labels)
         fold_rows.append({"fold": fold["fold"], "speaker": ",".join(fold["test_speakers"]),
@@ -186,14 +230,19 @@ def main() -> None:
 
     folds = pd.DataFrame(fold_rows)
     meta = {"feature": args.feature, "model": args.model, "fusion": args.fusion if len(features) > 1 else None, "loudness_norm": args.loudness_norm,
-            "speaker_norm": args.speaker_norm, "task": args.task}
+            "speaker_norm": args.speaker_norm, "task": args.task,
+            "train_channel": args.train_channel, "test_channel": args.test_channel,
+            "word_holdout": args.word_holdout, "word_holdout_mode": args.word_holdout_mode if args.word_holdout else None}
     spk_tag = ""
     if args.speaker_norm:
         meta.update({"ref_mode": args.ref_mode, "ref_k": args.ref_k, "seed": args.seed})
         spk_tag = "_spknorm" if args.ref_mode == "all" else f"_spknorm-{args.ref_mode}{args.ref_k}-s{args.seed}"
     task_tag = "" if args.task == "emotion4" else f"_{args.task}"
     model_tag = "+".join(models) + ("_late" if late else "")
-    name = f"{tag}{spk_tag}_{model_tag}{task_tag}"
+    ch_tag = "" if (args.train_channel, args.test_channel) == ("clean", "clean") \
+        else f"_tr-{args.train_channel}_te-{args.test_channel}"
+    word_tag = f"_words{args.word_holdout}-{args.word_holdout_mode}" if args.word_holdout else ""
+    name = f"{tag}{spk_tag}_{model_tag}{task_tag}{ch_tag}{word_tag}"
     save_results(ROOT / cfg["results_dir"] / name, df, preds, tested, folds, labels, meta, y=y)
 
 

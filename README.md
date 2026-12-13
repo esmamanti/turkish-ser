@@ -73,6 +73,14 @@ python scripts\compare.py                    # results\summary.csv + confusion_m
 python scripts\train_eval.py --feature egemaps,emotion2vec --model logreg --loudness-norm --speaker-norm
 python scripts\train_eval.py --feature egemaps,emotion2vec --model svm,logreg --fusion late --loudness-norm --speaker-norm
 
+# Görülmemiş kelime testi: aynı test kayıtları, test kelimeleri eğitimde var / yok
+python scripts\train_eval.py --feature emotion2vec --model logreg --speaker-norm --word-holdout 5 --word-holdout-mode seen
+python scripts\train_eval.py --feature emotion2vec --model logreg --speaker-norm --word-holdout 5 --word-holdout-mode unseen
+
+# Telefon kanalı: 8 kHz, 300-3400 Hz, G.711 mu-law, 25 dB SNR gürültü
+python scripts\extract_features.py --feature emotion2vec --channel telephone
+python scripts\train_eval.py --feature emotion2vec --model logreg --speaker-norm --train-channel clean --test-channel telephone
+
 # İkili görevler: arousal (High/Low), valence (Positive/Negative)
 python scripts\train_eval.py --feature emotion2vec --model logreg --speaker-norm --task arousal
 python scripts\compare.py --task arousal

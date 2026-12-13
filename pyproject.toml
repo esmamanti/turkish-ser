@@ -18,6 +18,7 @@ dependencies = [
     "tqdm",
     "opensmile",
     "matplotlib",
+    "scipy",
 ]
 
 [project.optional-dependencies]

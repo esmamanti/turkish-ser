@@ -7,6 +7,7 @@ Usage:
     python scripts/extract_features.py --feature egemaps
     python scripts/extract_features.py --feature egemaps --loudness-norm
     python scripts/extract_features.py --feature emotion2vec
+    python scripts/extract_features.py --feature egemaps --loudness-norm --channel telephone
 """
 import argparse
 from pathlib import Path
@@ -20,8 +21,9 @@ from ser.features import EXTRACTORS
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def feature_path(cfg: dict, feature: str, loudness_norm: bool) -> Path:
-    name = f"{cfg['name']}_{feature}{'_norm' if loudness_norm else ''}.npz"
+def feature_path(cfg: dict, feature: str, loudness_norm: bool, channel: str = "clean") -> Path:
+    tel = "_tel" if channel == "telephone" else ""
+    name = f"{cfg['name']}_{feature}{'_norm' if loudness_norm else ''}{tel}.npz"
     return ROOT / cfg["features_dir"] / name
 
 
@@ -31,17 +33,19 @@ def main() -> None:
     ap.add_argument("--feature", required=True, choices=sorted(EXTRACTORS))
     ap.add_argument("--loudness-norm", action="store_true", help="RMS-normalize every clip first")
     ap.add_argument("--device", default="cpu", help="emotion2vec only: cpu or cuda")
+    ap.add_argument("--channel", default="clean", choices=["clean", "telephone"],
+                    help="telephone: 8 kHz band-pass + mu-law + noise before feature extraction")
     args = ap.parse_args()
     cfg = yaml.safe_load(open(ROOT / args.config, encoding="utf-8"))
 
     df = read_manifest(ROOT / cfg["manifest"])
     paths = [ROOT / p for p in df.path]
-    kwargs = {"sr": int(cfg["sample_rate"]), "loudness_norm": args.loudness_norm}
+    kwargs = {"sr": int(cfg["sample_rate"]), "loudness_norm": args.loudness_norm, "channel": args.channel}
     if args.feature == "emotion2vec":
         kwargs["device"] = args.device
     X, names = EXTRACTORS[args.feature](paths, **kwargs)
 
-    out = feature_path(cfg, args.feature, args.loudness_norm)
+    out = feature_path(cfg, args.feature, args.loudness_norm, args.channel)
     out.parent.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(out, X=X, paths=df.path.to_numpy(), feature_names=np.array(names))
     print(f"{X.shape} -> {out.relative_to(ROOT)}")
