@@ -11,6 +11,7 @@ import numpy as np
 from tqdm import tqdm
 
 import zlib
+from functools import partial
 
 from ser.audio import load_audio, rms_normalize, telephone
 
@@ -83,4 +84,55 @@ def mfcc_stats(paths: Iterable[str | Path], sr: int = 16000, loudness_norm: bool
     return np.asarray(rows, dtype=np.float32), names
 
 
-EXTRACTORS = {"egemaps": egemaps, "emotion2vec": emotion2vec, "mfcc": mfcc_stats}
+def hf_layers(
+    paths: Iterable[str | Path],
+    sr: int = 16000,
+    loudness_norm: bool = False,
+    channel: str = "clean",
+    model_id: str = "microsoft/wavlm-base-plus",
+    device: str = "cpu",
+) -> tuple[np.ndarray, list[str]]:
+    """Mean-pooled hidden states of EVERY layer of a Hugging Face speech encoder.
+
+    Returns X with shape (n_clips, n_layers + 1, hidden_size); index 0 is the
+    input embedding layer. Pick a layer later with "<feature>@<k>" in train_eval.
+    Whisper: only the encoder is used; frames past the real audio length (the
+    input is padded to 30 s) are excluded from the mean.
+    Requires: pip install transformers torch
+    """
+    import torch
+    from transformers import AutoFeatureExtractor, AutoModel
+
+    is_whisper = "whisper" in model_id.lower()
+    fe = AutoFeatureExtractor.from_pretrained(model_id)
+    model = AutoModel.from_pretrained(model_id)
+    encoder = model.get_encoder() if is_whisper else model
+    encoder.to(device).eval()
+
+    rows = []
+    for p in tqdm(list(paths), desc=model_id.split("/")[-1]):
+        y = _load(p, sr, loudness_norm, channel)
+        inputs = fe(y, sampling_rate=sr, return_tensors="pt")
+        with torch.no_grad():
+            if is_whisper:
+                out = encoder(inputs.input_features.to(device), output_hidden_states=True)
+                n = max(1, int(np.ceil(len(y) / sr * 50)))  # encoder runs at 50 frames/s
+            else:
+                out = encoder(inputs.input_values.to(device), output_hidden_states=True)
+                n = None
+        layers = [h[0, :n].mean(dim=0).cpu().numpy() for h in out.hidden_states]
+        rows.append(np.stack(layers))
+    X = np.stack(rows).astype(np.float32)
+    return X, [f"dim{i}" for i in range(X.shape[2])]
+
+
+EXTRACTORS = {
+    "egemaps": egemaps,
+    "mfcc": mfcc_stats,
+    "emotion2vec": emotion2vec,
+    "emotion2vec_plus_base": partial(emotion2vec, model_id="emotion2vec/emotion2vec_plus_base"),
+    "emotion2vec_plus_large": partial(emotion2vec, model_id="emotion2vec/emotion2vec_plus_large"),
+    "wavlm_base_plus": partial(hf_layers, model_id="microsoft/wavlm-base-plus"),
+    "whisper_small": partial(hf_layers, model_id="openai/whisper-small"),
+    "whisper_medium": partial(hf_layers, model_id="openai/whisper-medium"),
+}

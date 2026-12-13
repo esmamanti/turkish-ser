@@ -87,6 +87,13 @@ python scripts\extract_features.py --feature mfcc --loudness-norm
 python scripts\train_eval.py --feature egemaps --model knn --loudness-norm --speaker-norm   # svm, knn, rf, gmm, logreg
 python scripts\analyze_features.py          # results\analysis\egemaps_profile.png, group_importance.png
 
+# Ön eğitimli modeller: emotion2vec+, WavLM, Whisper (katman bazında)
+python scripts\zero_shot_e2v.py --model-id emotion2vec/emotion2vec_plus_large   # eğitimsiz test
+python scripts\extract_features.py --feature emotion2vec_plus_large --loudness-norm
+python scripts\extract_features.py --feature whisper_small --loudness-norm       # (n, katman, boyut)
+python scripts\layer_probe.py --feature whisper_small --loudness-norm --speaker-norm
+python scripts\train_eval.py --feature whisper_small@8 --model logreg --loudness-norm --speaker-norm
+
 # İkili görevler: arousal (High/Low), valence (Positive/Negative)
 python scripts\train_eval.py --feature emotion2vec --model logreg --speaker-norm --task arousal
 python scripts\compare.py --task arousal

@@ -7,6 +7,8 @@ Usage:
     python scripts/extract_features.py --feature egemaps
     python scripts/extract_features.py --feature egemaps --loudness-norm
     python scripts/extract_features.py --feature emotion2vec
+    python scripts/extract_features.py --feature emotion2vec_plus_large
+    python scripts/extract_features.py --feature whisper_small      # all layers, shape (n, L, D)
     python scripts/extract_features.py --feature egemaps --loudness-norm --channel telephone
 """
 import argparse
@@ -41,7 +43,7 @@ def main() -> None:
     df = read_manifest(ROOT / cfg["manifest"])
     paths = [ROOT / p for p in df.path]
     kwargs = {"sr": int(cfg["sample_rate"]), "loudness_norm": args.loudness_norm, "channel": args.channel}
-    if args.feature == "emotion2vec":
+    if args.feature not in ("egemaps", "mfcc"):
         kwargs["device"] = args.device
     X, names = EXTRACTORS[args.feature](paths, **kwargs)
 

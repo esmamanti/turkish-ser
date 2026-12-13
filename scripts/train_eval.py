@@ -114,6 +114,20 @@ def speaker_normalize(X: np.ndarray, speakers: np.ndarray, ref: np.ndarray) -> n
     return out
 
 
+def select_layers(X: np.ndarray, spec: str) -> np.ndarray:
+    """For layer-wise features (n, L, D): "" = last layer, "k" = layer k, "a:b" = mean of layers a..b-1."""
+    if X.ndim == 2:
+        if spec:
+            raise SystemExit("This feature has no layers; drop the @ part")
+        return X
+    if not spec:
+        return X[:, -1]
+    if ":" in spec:
+        a, b = (int(v) for v in spec.split(":"))
+        return X[:, a:b].mean(axis=1)
+    return X[:, int(spec)]
+
+
 def fit(model_name: str, X, y, groups, proba: bool = False):
     build, grid = MODELS[model_name]
     est = build()
@@ -180,17 +194,18 @@ def main() -> None:
         tel = "_tel" if channel == "telephone" else ""
         out = []
         for f in features:
-            path = ROOT / cfg["features_dir"] / f"{cfg['name']}_{f}{norm_tag}{tel}.npz"
+            base, _, layer = f.partition("@")
+            path = ROOT / cfg["features_dir"] / f"{cfg['name']}_{base}{norm_tag}{tel}.npz"
             feats = np.load(path, allow_pickle=True)
             if list(feats["paths"]) != list(df.path):
                 raise SystemExit(f"{path.name} does not match the manifest; re-run extract_features.py")
-            B = np.nan_to_num(feats["X"]).astype(np.float32)
+            B = select_layers(np.nan_to_num(feats["X"]).astype(np.float32), layer)
             out.append(speaker_normalize(B, spk, ref) if ref is not None else B)
         return out
 
     train_channels = ["clean", "telephone"] if args.train_channel == "both" else [args.train_channel]
     channels = {c: load_blocks(c) for c in set(train_channels) | {args.test_channel}}
-    tag = f"{cfg['name']}_{'+'.join(features)}{norm_tag}"
+    tag = f"{cfg['name']}_{'+'.join(f.replace(':', '-') for f in features)}{norm_tag}"
 
     def train_predict(tr: np.ndarray, te: np.ndarray):
         """Fit on rows `tr` (stacked over the training channels), predict rows `te`."""

@@ -22,7 +22,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-deep = ["torch", "torchaudio", "funasr", "huggingface_hub"]
+deep = ["torch", "torchaudio", "funasr", "huggingface_hub", "transformers"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
