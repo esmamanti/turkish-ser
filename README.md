@@ -19,7 +19,8 @@ turkish-ser/
 ├── src/ser/            # ortak kod (pip install -e . ile kurulur)
 │   ├── audio.py        # ses okuma, yeniden örnekleme, seviye normalizasyonu
 │   ├── dataset.py      # manifest ve split okuma
-│   ├── features.py     # eGeMAPS, emotion2vec
+│   ├── features.py     # eGeMAPS, MFCC istatistikleri, emotion2vec
+│   ├── classifiers.py  # duygu başına GMM sınıflandırıcı
 │   ├── models.py       # CNN-BiLSTM
 │   ├── tasks.py        # emotion4, arousal, valence etiket eşlemeleri
 │   ├── metrics.py      # Macro-F1, UAR, karışıklık matrisi, bootstrap CI
@@ -80,6 +81,11 @@ python scripts\train_eval.py --feature emotion2vec --model logreg --speaker-norm
 # Telefon kanalı: 8 kHz, 300-3400 Hz, G.711 mu-law, 25 dB SNR gürültü
 python scripts\extract_features.py --feature emotion2vec --channel telephone
 python scripts\train_eval.py --feature emotion2vec --model logreg --speaker-norm --train-channel clean --test-channel telephone
+
+# Klasik yaklaşım: farklı sınıflandırıcılar, MFCC baseline'ı ve özellik analizi
+python scripts\extract_features.py --feature mfcc --loudness-norm
+python scripts\train_eval.py --feature egemaps --model knn --loudness-norm --speaker-norm   # svm, knn, rf, gmm, logreg
+python scripts\analyze_features.py          # results\analysis\egemaps_profile.png, group_importance.png
 
 # İkili görevler: arousal (High/Low), valence (Positive/Negative)
 python scripts\train_eval.py --feature emotion2vec --model logreg --speaker-norm --task arousal

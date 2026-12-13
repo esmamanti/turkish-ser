@@ -36,8 +36,11 @@ from sklearn.model_selection import GridSearchCV, GroupKFold
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 from sklearn.svm import SVC
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.neighbors import KNeighborsClassifier
 
 from ser.dataset import read_manifest, read_splits
+from ser.classifiers import GMMClassifier
 from ser.metrics import summarize
 from ser.results import save_results
 from ser.tasks import TASKS, map_labels, task_labels
@@ -53,6 +56,19 @@ MODELS = {
     "logreg": (
         lambda: make_pipeline(StandardScaler(), LogisticRegression(max_iter=2000, class_weight="balanced")),
         {"logisticregression__C": [0.01, 0.1, 1]},
+    ),
+    # Classical classifiers, mainly for hand-crafted features
+    "knn": (
+        lambda: make_pipeline(StandardScaler(), KNeighborsClassifier()),
+        {"kneighborsclassifier__n_neighbors": [5, 15, 31], "kneighborsclassifier__weights": ["uniform", "distance"]},
+    ),
+    "rf": (
+        lambda: RandomForestClassifier(n_estimators=300, class_weight="balanced", random_state=0, n_jobs=-1),
+        {"max_depth": [None, 10], "min_samples_leaf": [1, 5]},
+    ),
+    "gmm": (
+        lambda: make_pipeline(StandardScaler(), GMMClassifier()),
+        {"gmmclassifier__n_components": [1, 2, 4]},
     ),
 }
 

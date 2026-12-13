@@ -65,4 +65,22 @@ def emotion2vec(
     return X, [f"e2v_{i}" for i in range(X.shape[1])]
 
 
-EXTRACTORS = {"egemaps": egemaps, "emotion2vec": emotion2vec}
+def mfcc_stats(paths: Iterable[str | Path], sr: int = 16000, loudness_norm: bool = False,
+               channel: str = "clean", n_mfcc: int = 13) -> tuple[np.ndarray, list[str]]:
+    """Classic MFCC baseline: 13 MFCCs + deltas + delta-deltas, mean and std over time (78 features)."""
+    import librosa
+
+    rows = []
+    for p in tqdm(list(paths), desc="mfcc"):
+        y = _load(p, sr, loudness_norm, channel)
+        m = librosa.feature.mfcc(y=y, sr=sr, n_mfcc=n_mfcc, n_fft=400, hop_length=160)
+        width = min(9, m.shape[1] if m.shape[1] % 2 else m.shape[1] - 1)
+        d1 = librosa.feature.delta(m, width=max(3, width))
+        d2 = librosa.feature.delta(m, order=2, width=max(3, width))
+        feats = np.vstack([m, d1, d2])
+        rows.append(np.concatenate([feats.mean(axis=1), feats.std(axis=1)]))
+    names = [f"{kind}{i}_{stat}" for stat in ("mean", "std") for kind in ("mfcc", "d", "dd") for i in range(n_mfcc)]
+    return np.asarray(rows, dtype=np.float32), names
+
+
+EXTRACTORS = {"egemaps": egemaps, "emotion2vec": emotion2vec, "mfcc": mfcc_stats}
