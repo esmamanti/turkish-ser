@@ -254,6 +254,11 @@ def cmd_predict_rttm(args, bundle, audio: Path) -> None:
                 pieces.append((t, t2, spk, p))
             t = t2
     speakers = sorted({k for _, _, k, _ in pieces})
+    # Pieces are kept inside the project (results/ is git-ignored) so they can be played from VS Code
+    save_dir = Path(args.save_dir) if args.save_dir else ROOT / "results" / "dinleme" / audio.stem
+    if save_dir.exists():
+        for old in save_dir.glob("*.wav"):
+            old.unlink()
     total = sum(e - s for s, e, _ in turns)
     print(f"{len(turns)} konuşma sırası, {len(speakers)} konuşmacı; çakışmasız {len(pieces)} parça "
           f"({sum(e - s for s, e, _, _ in pieces):.1f} / {total:.1f} sn)\n")
@@ -267,13 +272,13 @@ def cmd_predict_rttm(args, bundle, audio: Path) -> None:
             continue
         P, mode = classify(bundle, [p for _, _, p in ok], [], not args.no_speaker_norm, args.device)
         print(f"[{spk}] {len(ok)} parça | mod: {mode}")
-        if args.save_dir:
-            save_pieces(Path(args.save_dir), spk, ok, P, labels)
+        save_pieces(save_dir, spk, ok, P, labels)
         print_table(labels, [f"{s:6.1f}-{e:6.1f} sn" for s, e, _ in ok], P, first_col="zaman")
         dur = np.array([e - s for s, e, _ in ok])
         mean = (P * dur[:, None]).sum(0) / dur.sum()  # duration-weighted
         summary.append((spk, f"{dur.sum():.1f} sn", mean))
         print()
+    print(f"dinlemek için parçalar: {save_dir}\n")
     if summary:
         print("Konuşmacı özeti (süre ağırlıklı ortalama olasılık):")
         print_table(labels, [s for s, _, _ in summary], np.array([m for _, _, m in summary]),
@@ -334,7 +339,7 @@ def main() -> None:
     p.add_argument("--offset", type=float, default=0.0,
                    help="seconds to subtract from RTTM times (if diarization ran on the full video)")
     p.add_argument("--min-seg", type=float, default=0.5, help="shortest turn piece to classify (s)")
-    p.add_argument("--save-dir", help="with --rttm: save every classified piece here to listen to")
+    p.add_argument("--save-dir", help="with --rttm: folder for the classified pieces (default: results/dinleme/<audio name>)")
     p.add_argument("--no-speaker-norm", action="store_true", help="with --rttm: use the global model")
     p.add_argument("--device", default="cpu", help="cpu or cuda (Whisper / neural features)")
     args = ap.parse_args()
