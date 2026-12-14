@@ -126,3 +126,37 @@ Tablo özettir; ComParE'nin diğer satırları 0.24–0.73 doğruluk ve 0.31–0
 5. **Ham ve müziksiz ses arasındaki fark küçük** (0.86 / 0.89, tek satır). Bu dev setinde anlamlı değil.
 
 **Bu setin sınırı:** 37 satırın 25'i, sahne düzeyinde "tamamı üzgün" diye etiketlenen uzgun1'den geliyor. Pencere yöntemi sahne düzeyindeki duyguyu yakalamada avantajlı olabilir.
+
+## Test seti: `halit1` (dev'de dondurulan yöntemin tek seferlik sınavı)
+
+- **Kaynak:** YouTube, Yasak Elma 66. bölüm, 0:25–1:04 (44 sn). Halit ile Yıldız konuşuyor; konuşma sakin başlıyor, sonra Halit'in tepkisi yükselip bağırmaya dönüşüyor.
+- **Etiketler:** Manti `make_labels.py` taslağını, modelin hiçbir tahminini görmeden dinleyerek etiketledi. 23 satır puanlanıyor: 12 Kızgın, 11 Sakin.
+- **Konuşmacı ayrımı puanlanmadı:** konuşmacı isimleri diarization'dan kaldı, dinlenerek onaylanmadı.
+
+**Dondurulan yöntem** (Whisper@12, müziksiz, 2 sn pencere, global):
+
+| Ölçüt | Sonuç | Referans "hep Kızgın" |
+|---|---|---|
+| 4 sınıf doğruluk | 0.26 | 0.52 |
+| 4 sınıf macro-F1 | 0.33 | 0.34 |
+| Sakin recall | 0.00 | – |
+| Arousal doğruluk (Kızgın/Mutlu = yüksek, Sakin/Üzgün = düşük) | **0.78** | – |
+| Arousal UAR | **0.79** | – |
+
+**Diğer satırlar:**
+
+- Konuşmacı normalizasyonlu satırlar 4 sınıfta daha iyi çıktı (macro-F1 0.49–0.65), ama doğrulukları yine "hep Kızgın"ın altında (0.39–0.48).
+- Whisper global satırların hiçbiri tek bir "Sakin" tahmini yapmadı; sakin konuşmayı "Üzgün" sanıyor.
+
+**Bulgular:**
+
+1. **Dev'de seçilen yöntem 4 sınıfta testte genellemedi.**
+   - Dev seti tek bir duygu çiftinin (Kızgın/Üzgün) ve ağırlıkla sahne düzeyinde "tamamı üzgün" etiketlenen bir klibin etkisindeydi.
+   - Dev/test ayrımı tam da bu iyimserliği ortaya çıkarmak içindi: dev 0.85, test 0.33 macro-F1.
+2. **Enerji (arousal) seviyesinde yöntem tutarlı:** dev'de 0.89, testte 0.78 doğruluk. Model sakin ile kızgını enerjiden ayırıyor, ama düşük enerjili konuşmanın Sakin mi Üzgün mü olduğunu (valence) ayıramıyor. Bu, TurEV-DB'de baştan beri gördüğümüz Sakin/Üzgün karışıklığının gerçek sesteki karşılığı.
+3. **Konuşmacı normalizasyonu bu klipte işe yaradı,** dev'de ise çökmüştü. Fark referansın içeriğinde:
+   - Bu klipte iki kişinin de hem sakin hem kızgın konuşması var, yani referans dengeli.
+   - Dev kliplerinde her kişi neredeyse tek duygudaydı.
+
+   Hipotezi destekliyor: normalizasyon ancak kişinin referansı nötr ya da karışık konuşma içerdiğinde işe yarar.
+4. **Arousal analizi testten sonra yapıldı** (post-hoc). Tahminleri sabit bir kuralla iki gruba toplamak bir ayar değil, ama "arousal raporlayalım" kararı yeni bir test klibiyle doğrulanmalı.
