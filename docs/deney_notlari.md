@@ -1,0 +1,75 @@
+# Deney notları (rapor için)
+
+Ara sonuç dosyaları silinse de rapora girecek sayılar burada tutulur.
+
+## Gerçek kayıt testi: `tartisma1`
+
+- **Kaynak:** YouTube dizi sahnesi, 5:35–6:10 (yaklaşık 37 sn). İki kişi (bir kadın, bir erkek) tartışıyor, arkada müzik var. Ses dosyası telif nedeniyle repoda değil (`data/test/tartisma1/`, git-ignored).
+- **Etiketler:** Manti parçaları dinleyerek etiketledi (`data/test/tartisma1/etiketler.csv`).
+  - 13 satır: 12 tanesi puanlanır (8 Kızgın, 4 Üzgün).
+  - 22.3–24.6 sn üst üste konuşma, puana girmez.
+  - Konuşmacılar "1" ve "2" olarak adlandırıldı.
+- **Değerlendirme:** `scripts/eval_clip.py`
+
+### Konuşmacı ayrımı (diarization)
+
+Ölçüt: etiketli tek-konuşmacılı sürenin doğru kişiye verilen payı. Tüm denemelerde `--num-speakers 2` verildi.
+
+| Yöntem | Ham ses | Demucs (müziksiz) |
+|---|---|---|
+| sherpa-onnx (pyannote segmentation-3.0 + ERes2Net + hızlı kümeleme) | 82.8 % | 83.0 % |
+| pyannote community-1 | **93.3 %** | 82.7 % |
+
+- En iyisi pyannote community-1 ile **ham ses**. Müzik ayırmak pyannote'a yaramadı.
+- Konuşmacı sayısı verilmeyince community-1 müzikli ham seste iki kişiyi tek kişi saydı (ikinci kişiye 0.9 sn düştü). Sayı verilince sorun kalktı.
+- Dosya adı notu: bu ölçüm yapıldığında `results/diarization/tartisma1.rttm` sherpa çıktısıydı. Sonra varsayılan yöntem pyannote yapıldı; artık sherpa çıktısı `_sherpa` ekiyle adlandırılıyor.
+
+### Duygu tahmini
+
+- Sınıflandırıcılar: TurEV-DB'nin tamamıyla eğitilmiş LogReg (`predict.py train`).
+- Gruplama:
+  - `oracle`: konuşmacı normalizasyonu gerçek konuşmacılarla.
+  - `rttm:X`: normalizasyon diarization konuşmacılarıyla.
+  - `global`: konuşmacı normalizasyonu yok.
+
+| Ses | Model | Gruplama | Doğruluk | Macro-F1 |
+|---|---|---|---|---|
+| Demucs | Whisper-small@12 | global | **0.67** | **0.56** |
+| ham | Whisper-small@12 | global | 0.58 | 0.37 |
+| ham | ComParE+MFCC-ext | rttm (sherpa) | 0.33 | 0.45 |
+| ham | ComParE+MFCC-ext | global | 0.33 | 0.25 |
+| Demucs | ComParE+MFCC-ext | global | 0.33 | 0.25 |
+| Demucs | Whisper-small@12 | rttm (sherpa) | 0.25 | 0.33 |
+| ham | ComParE+MFCC-ext | oracle | 0.25 | 0.33 |
+| Demucs | Whisper-small@12 | rttm (pyannote, Demucs ses) | 0.17 | 0.22 |
+| ham | Whisper-small@12 | oracle | 0.17 | 0.24 |
+| Demucs | Whisper-small@12 | oracle | 0.08 | 0.14 |
+| Demucs | Whisper-small@12 | rttm (pyannote, ham ses) | 0.08 | 0.12 |
+| Demucs | ComParE+MFCC-ext | oracle | 0.08 | 0.09 |
+
+Referans çizgisi: her parçaya "Kızgın" demek 0.67 doğruluk ve 0.40 macro-F1 verir.
+
+### Bulgular
+
+1. **Konuşmacı normalizasyonu bu sahnede zarar verdi** (oracle 0.08).
+   - Konuşmacı 1'in parçalarının çoğu kızgın, dolayısıyla kişinin "normal sesi" kızgın konuşmasından hesaplanıyor. Kızgınlık ortalama sayılınca Sakin ya da Üzgün'e kayıyor.
+   - Diarization iyileştikçe sonucun oracle'a yaklaşıp kötüleşmesi, hatanın diarization'da değil normalizasyon varsayımında olduğunu gösteriyor.
+   - Bu, TurEV-DB'deki "skewed" referans deneyinin uç hâli.
+   - **Sonuç:** Normalizasyon ancak referans kişinin nötr konuşmasından gelirse işe yarar (ör. çağrının sakin başlangıcı).
+2. **Demucs duygu tarafında Whisper'a yaradı** (0.58 → 0.67), diarization tarafında yaramadı. Bu yüzden akış şöyle kuruldu: diarization ham seste, duygu müziksiz seste (`scripts/analyze.py`).
+3. **El yapımı özellik modeli (ComParE+MFCC) gerçek dizi sesinde çöktü** (0.33). Müziksiz seste her parçaya yüksek güvenle "Üzgün" dedi. Whisper alan dışına daha dayanıklı.
+4. **En iyi ayar da referans çizgisini doğrulukta geçemiyor;** sadece macro-F1'de biraz geçiyor (0.56 / 0.40).
+   - Model çoğunlukla "Kızgın" diyor: 8 kızgın parçanın 7'sini, 4 üzgün parçanın 1'ini bildi.
+   - Sebep eğitim verisinin dar olması: 6 oyuncu, tek kelimelik stüdyo kaydı.
+5. **Test seti küçük** (12 parça). Tek parça sonucu yaklaşık 8 puan oynatır, sayılar yön gösterir. Aynı iki kişinin üzgün sahnesi (`uzgun1`) eklenecek.
+
+### Uçtan uca akış (`analyze.py`): pyannote ham ses → Demucs → Whisper global
+
+- Konuşmacı süreleri: Konusmaci_01 9.7 sn, Konusmaci_02 12.7 sn.
+- Etiketlere göre kızgın parçaların hepsi doğru, üzgün parçaların hepsi "Kızgın" sanıldı (0–2.3, 11.5, 15.5, 26.0 sn).
+- Konuşmacı 2'nin en yüksek "Üzgün" puanını alan iki parçası gerçekten üzgün olanlardı. Model farkı seziyor ama genel olarak Kızgın'a kaymış.
+
+### Teknik notlar
+
+- **GPU belleği:** pyannote varsayılan ayarla 6 GB'lık kartta 10.6 GB istedi. Batch boyutu 8'e indirildi ve diarization sonrası GPU belleği boşaltılıyor.
+- **Model seçimi:** `predict.py` önceden en yeni modeli seçiyordu ve yanlışlıkla ComParE modeli kullanıldı. Artık varsayılan Whisper.
