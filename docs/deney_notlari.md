@@ -95,3 +95,34 @@ Referans çizgisi: her parçaya "Kızgın" demek 0.67 doğruluk ve 0.40 macro-F1
 - **etiket:** Etiket sınırlarından kesilir. Gerçek bir sistemde bu bilgi olmadığı için yalnızca üst sınırdır.
 
 İlk `eval_clip.py` ölçümlerinde parçalar etiket sınırlarından kesiliyordu. Yani o tablolar da "etiket" kesimine karşılık gelir ve gerçek kullanıma göre iyimserdir.
+
+### Dev seti sonucu (tartisma1 + uzgun1, 37 satır: 8 Kızgın, 29 Üzgün)
+
+`eval_testset.py --set dev`. Referans çizgisi "hep Üzgün": doğruluk 0.78, macro-F1 0.44.
+
+| Model | Ses | Kesim | Gruplama | Doğruluk | Macro-F1 | Kapsam | tartisma1 | uzgun1 |
+|---|---|---|---|---|---|---|---|---|
+| Whisper@12 | müziksiz | pencere | global | **0.89** | **0.85** | 1.00 | 0.67 | 1.00 |
+| Whisper@12 | ham | pencere | global | 0.86 | 0.82 | 1.00 | 0.67 | 0.96 |
+| Whisper@12 | ham | etiket | global | 0.76 | 0.75 | 0.95 | 0.58 | 0.84 |
+| Whisper@12 | müziksiz | etiket | global | 0.73 | 0.73 | 0.92 | 0.67 | 0.76 |
+| Whisper@12 | ham | diarization | global | 0.73 | 0.70 | 0.95 | 0.50 | 0.84 |
+| Whisper@12 | müziksiz | diarization | global | 0.70 | 0.69 | 0.92 | 0.50 | 0.80 |
+| ComParE+MFCC | ham | pencere | global | 0.78 | 0.44 | 1.00 | 0.33 | 1.00 |
+| Whisper@12 | müziksiz | etiket | oracle | 0.24 | 0.29 | 0.92 | 0.17 | 0.28 |
+| Whisper@12 | müziksiz | diarization | rttm | 0.19 | 0.18 | 0.92 | 0.08 | 0.24 |
+
+Tablo özettir; ComParE'nin diğer satırları 0.24–0.73 doğruluk ve 0.31–0.42 macro-F1 aralığında.
+
+**Bulgular:**
+
+1. **Konuşmacıya ayırmadan, 2 sn'lik örtüşen pencerelerle tahmin en iyisi.** Diarization'lı kesimden yaklaşık 0.15 macro-F1 daha iyi. Muhtemel nedenleri:
+   - **Sabit uzunluk:** Diarization sıraları çoğu zaman 1 sn'nin altında; Whisper çok kısa parçada kararsız kalıyor.
+   - **Yumuşatma:** Örtüşen pencereler her satırı birkaç pencerenin ortalamasıyla tahmin ediyor.
+   - **Kapsam:** Pencere her satırı kapsıyor (1.00). Diğer kesimlerde kısa ya da sessiz parçalar düşüyor (0.92–0.95), bu satırlar yanlış sayılıyor.
+2. **Uyarı:** Pencere komşu konuşmacının sesini de içine alıyor. Bu iki sahnede iki kişinin duygusu büyük ölçüde aynıydı, bu yüzden zarar görünmüyor. Kişilerin farklı duyguda olduğu bir sahnede kişi bazında doğruluk düşebilir. Test setinde böyle bir sahne olmalı.
+3. **Konuşmacı normalizasyonu iki klipte de çöktü** (0.18–0.36 macro-F1). Kişinin "normali" tek bir duygudan hesaplandığında o duygu nötr görünüyor; bulgu iki sahnede de tekrar etti.
+4. **ComParE+MFCC hiç Kızgın bulamıyor** (recall 0). Macro-F1'i referans çizgisi düzeyinde (0.44).
+5. **Ham ve müziksiz ses arasındaki fark küçük** (0.86 / 0.89, tek satır). Bu dev setinde anlamlı değil.
+
+**Bu setin sınırı:** 37 satırın 25'i, sahne düzeyinde "tamamı üzgün" diye etiketlenen uzgun1'den geliyor. Pencere yöntemi sahne düzeyindeki duyguyu yakalamada avantajlı olabilir.
