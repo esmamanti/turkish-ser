@@ -10,6 +10,7 @@ Two steps:
     python scripts/predict.py predict my_clip.wav
     python scripts/predict.py predict clips\\*.wav --ref-dir clips          # same speaker, better
     python scripts/predict.py predict my_clip.wav --model models/turev_whisper_small-12.joblib --device cuda
+    python scripts/predict.py predict scene.wav --window 2 --self-ref          # long clip: one prediction per 2 s
 
 Speaker normalization needs other recordings of the same speaker. With --ref-dir
 (a folder of that speaker's WAVs, ideally 20+ clips of mixed emotions) the
@@ -22,6 +23,7 @@ predictions on long, natural speech as indicative only.
 import argparse
 import glob
 import sys
+import tempfile
 from pathlib import Path
 
 import joblib
@@ -123,6 +125,22 @@ def expand(patterns: list[str]) -> list[Path]:
     return [f for f in files if f.suffix.lower() in (".wav", ".flac", ".mp3", ".ogg")]
 
 
+def split_windows(files: list[Path], sr: int, window: float, hop: float, out_dir: Path) -> list[Path]:
+    """Cut every file into window-second segments (hop seconds apart), written as WAVs to out_dir."""
+    import soundfile as sf
+
+    segs = []
+    for f in files:
+        y = load_audio(f, sr=sr)
+        win, step = int(window * sr), int(hop * sr)
+        starts = range(0, max(1, len(y) - win + 1), step)
+        for st in starts:
+            seg = out_dir / f"{f.stem}_t{st / sr:06.1f}-{(st + win) / sr:06.1f}.wav"
+            sf.write(seg, y[st: st + win], sr)
+            segs.append(seg)
+    return segs
+
+
 def cmd_predict(args, cfg) -> None:
     model_path = Path(args.model) if args.model else None
     if model_path is None:
@@ -141,6 +159,10 @@ def cmd_predict(args, cfg) -> None:
                          + "\nTam yolu verin, örn. D:\\kayitlar\\kizgin1.wav")
     if not files:
         raise SystemExit("Ses dosyası verilmedi (.wav/.flac/.mp3/.ogg)")
+    if args.window:
+        tmp = Path(tempfile.mkdtemp(prefix="ser_win_"))
+        files = split_windows(files, sr, args.window, args.hop or args.window, tmp)
+        print(f"{len(files)} pencere ({args.window} sn)")
     usable, skipped = [], {}
     for f in files:
         reason = speech_check(f, sr)
@@ -156,13 +178,15 @@ def cmd_predict(args, cfg) -> None:
     X = build_features(bundle["feature"], usable + ref_files, sr, args.device)
     X_in = X[: len(usable)]
 
-    if args.ref_dir and len(usable) + len(ref_files) >= 5:
+    if args.self_ref and not args.ref_dir:
+        ref_files = []  # the inputs themselves are the reference
+    if (args.ref_dir or args.self_ref) and len(usable) + len(ref_files) >= 5:
         # Speaker statistics from every clip of this speaker (inputs + references)
         n = len(X)
         Xn = speaker_normalize(X, np.zeros(n, dtype=int), np.ones(n, dtype=bool))[: len(usable)]
         model, mode = bundle["speaker_model"], f"konuşmacı normalizasyonlu ({len(X)} kayıt referans)"
     else:
-        if args.ref_dir:
+        if args.ref_dir or args.self_ref:
             print("  uyarı: referans için en az 5 kayıt gerekli; global model kullanılıyor")
         Xn, model, mode = X_in, bundle["global_model"], "global (konuşmacı referansı yok, daha az isabetli)"
     print(f"mod: {mode}\n")
@@ -187,6 +211,10 @@ def main() -> None:
     p.add_argument("files", nargs="+", help="audio files or wildcards")
     p.add_argument("--model", help="trained .joblib (default: the newest in models/)")
     p.add_argument("--ref-dir", help="folder with other recordings of the same speaker")
+    p.add_argument("--window", type=float, help="split long files into windows of this many seconds")
+    p.add_argument("--hop", type=float, help="seconds between window starts (default: = window)")
+    p.add_argument("--self-ref", action="store_true",
+                   help="use the input clips/windows themselves as the speaker reference (one speaker per run)")
     p.add_argument("--device", default="cpu", help="cpu or cuda (Whisper / neural features)")
     args = ap.parse_args()
     cfg = yaml.safe_load(open(ROOT / args.config, encoding="utf-8"))
