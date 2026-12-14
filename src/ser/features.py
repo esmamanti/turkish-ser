@@ -24,16 +24,17 @@ def _load(path: str | Path, sr: int, loudness_norm: bool, channel: str = "clean"
     return rms_normalize(y) if loudness_norm else y
 
 
-def egemaps(paths: Iterable[str | Path], sr: int = 16000, loudness_norm: bool = False, channel: str = "clean") -> tuple[np.ndarray, list[str]]:
-    """eGeMAPSv02 functionals (88 features) via openSMILE."""
+def egemaps(paths: Iterable[str | Path], sr: int = 16000, loudness_norm: bool = False, channel: str = "clean",
+            feature_set: str = "eGeMAPSv02") -> tuple[np.ndarray, list[str]]:
+    """openSMILE functionals: eGeMAPSv02 (88 features) by default, or ComParE_2016 (6373)."""
     import opensmile
 
     smile = opensmile.Smile(
-        feature_set=opensmile.FeatureSet.eGeMAPSv02,
+        feature_set=getattr(opensmile.FeatureSet, feature_set),
         feature_level=opensmile.FeatureLevel.Functionals,
     )
     rows = []
-    for p in tqdm(list(paths), desc="egemaps"):
+    for p in tqdm(list(paths), desc=feature_set):
         y = _load(p, sr, loudness_norm, channel)
         rows.append(smile.process_signal(y, sr).to_numpy()[0])
     return np.asarray(rows, dtype=np.float32), list(smile.feature_names)
@@ -81,6 +82,42 @@ def mfcc_stats(paths: Iterable[str | Path], sr: int = 16000, loudness_norm: bool
         feats = np.vstack([m, d1, d2])
         rows.append(np.concatenate([feats.mean(axis=1), feats.std(axis=1)]))
     names = [f"{kind}{i}_{stat}" for stat in ("mean", "std") for kind in ("mfcc", "d", "dd") for i in range(n_mfcc)]
+    return np.asarray(rows, dtype=np.float32), names
+
+
+def mfcc_ext(paths: Iterable[str | Path], sr: int = 16000, loudness_norm: bool = False,
+             channel: str = "clean", n_mfcc: int = 20) -> tuple[np.ndarray, list[str]]:
+    """Richer spectral statistics: MFCC + deltas, spectral contrast, flatness, rolloff, ZCR.
+
+    Each frame-level descriptor is summarized with mean, std, 10/50/90th percentiles,
+    skewness and kurtosis, so the classifier sees the shape of the distribution, not
+    only its centre.
+    """
+    import librosa
+    from scipy.stats import kurtosis, skew
+
+    hop, nfft = 160, 512
+    rows, names = [], None
+    for p in tqdm(list(paths), desc="mfcc_ext"):
+        y = _load(p, sr, loudness_norm, channel)
+        m = librosa.feature.mfcc(y=y, sr=sr, n_mfcc=n_mfcc, n_fft=nfft, hop_length=hop)
+        width = min(9, m.shape[1] if m.shape[1] % 2 else m.shape[1] - 1)
+        d1 = librosa.feature.delta(m, width=max(3, width))
+        S = np.abs(librosa.stft(y, n_fft=nfft, hop_length=hop))
+        blocks = {
+            "mfcc": m, "dmfcc": d1,
+            "contrast": librosa.feature.spectral_contrast(S=S, sr=sr, n_bands=6),
+            "flatness": librosa.feature.spectral_flatness(S=S),
+            "rolloff": librosa.feature.spectral_rolloff(S=S, sr=sr) / (sr / 2),
+            "zcr": librosa.feature.zero_crossing_rate(y, frame_length=nfft, hop_length=hop),
+        }
+        F = np.vstack(list(blocks.values()))
+        q = np.percentile(F, [10, 50, 90], axis=1)
+        stats = [F.mean(1), F.std(1), q[0], q[1], q[2], skew(F, axis=1), kurtosis(F, axis=1)]
+        rows.append(np.nan_to_num(np.concatenate(stats)))
+        if names is None:
+            base = [f"{k}{i}" for k, v in blocks.items() for i in range(v.shape[0])]
+            names = [f"{b}_{st}" for st in ("mean", "std", "p10", "p50", "p90", "skew", "kurt") for b in base]
     return np.asarray(rows, dtype=np.float32), names
 
 
@@ -141,6 +178,9 @@ def hf_layers(
 EXTRACTORS = {
     "egemaps": egemaps,
     "mfcc": mfcc_stats,
+    # Larger hand-crafted sets
+    "compare": partial(egemaps, feature_set="ComParE_2016"),
+    "mfcc_ext": mfcc_ext,
     "emotion2vec": emotion2vec,
     "emotion2vec_plus_base": partial(emotion2vec, model_id="emotion2vec/emotion2vec_plus_base"),
     "emotion2vec_plus_large": partial(emotion2vec, model_id="emotion2vec/emotion2vec_plus_large"),

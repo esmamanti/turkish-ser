@@ -22,6 +22,10 @@ neutral, skewed; see reference_mask) to test how much of the gain survives
 when the reference audio is small or mostly neutral, as in a real call.
 
     python scripts/train_eval.py --feature emotion2vec --model logreg --speaker-norm --ref-mode skewed --ref-k 20
+
+Best hand-crafted setup so far (ComParE + extended MFCC, early fusion):
+
+    python scripts/train_eval.py --feature compare,mfcc_ext --model logreg --loudness-norm --speaker-norm
 """
 import argparse
 import json
@@ -36,7 +40,8 @@ from sklearn.model_selection import GridSearchCV, GroupKFold
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 from sklearn.svm import SVC
-from sklearn.ensemble import RandomForestClassifier
+from sklearn.ensemble import HistGradientBoostingClassifier, RandomForestClassifier, VotingClassifier
+from sklearn.feature_selection import SelectKBest, f_classif
 from sklearn.neighbors import KNeighborsClassifier
 
 from ser.dataset import read_manifest, read_splits
@@ -65,6 +70,29 @@ MODELS = {
     "rf": (
         lambda: RandomForestClassifier(n_estimators=300, class_weight="balanced", random_state=0, n_jobs=-1),
         {"max_depth": [None, 10], "min_samples_leaf": [1, 5]},
+    ),
+    # Feature selection inside the pipeline, so it is fitted on training speakers only
+    "svm_sel": (
+        lambda: make_pipeline(StandardScaler(), SelectKBest(f_classif), SVC(kernel="rbf", class_weight="balanced")),
+        {"selectkbest__k": [100, 300, 1000], "svc__C": [1, 10], "svc__gamma": ["scale"]},
+    ),
+    "logreg_sel": (
+        lambda: make_pipeline(StandardScaler(), SelectKBest(f_classif),
+                              LogisticRegression(max_iter=3000, class_weight="balanced")),
+        {"selectkbest__k": [100, 300, 1000], "logisticregression__C": [0.01, 0.1]},
+    ),
+    "hgb": (
+        lambda: HistGradientBoostingClassifier(class_weight="balanced", random_state=0, early_stopping=False),
+        {"learning_rate": [0.05], "max_iter": [200, 400], "max_depth": [3, None]},
+    ),
+    # Soft vote of three different decision rules (kernel, linear, trees)
+    "ens": (
+        lambda: VotingClassifier([
+            ("svm", make_pipeline(StandardScaler(), SVC(kernel="rbf", C=10, class_weight="balanced", probability=True, random_state=0))),
+            ("lr", make_pipeline(StandardScaler(), LogisticRegression(C=0.1, max_iter=3000, class_weight="balanced"))),
+            ("rf", RandomForestClassifier(n_estimators=500, class_weight="balanced", random_state=0, n_jobs=-1)),
+        ], voting="soft"),
+        {},
     ),
     "gmm": (
         lambda: make_pipeline(StandardScaler(), GMMClassifier()),

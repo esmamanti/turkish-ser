@@ -10,6 +10,8 @@ Usage:
     python scripts/extract_features.py --feature emotion2vec_plus_large
     python scripts/extract_features.py --feature whisper_small      # all layers, shape (n, L, D)
     python scripts/extract_features.py --feature egemaps --loudness-norm --channel telephone
+    python scripts/extract_features.py --feature compare --loudness-norm   # ComParE_2016, 6373 functionals
+    python scripts/extract_features.py --feature mfcc_ext --loudness-norm  # MFCC + spectral, 7 statistics
 """
 import argparse
 from pathlib import Path
@@ -43,7 +45,7 @@ def main() -> None:
     df = read_manifest(ROOT / cfg["manifest"])
     paths = [ROOT / p for p in df.path]
     kwargs = {"sr": int(cfg["sample_rate"]), "loudness_norm": args.loudness_norm, "channel": args.channel}
-    if args.feature not in ("egemaps", "mfcc"):
+    if args.feature not in ("egemaps", "mfcc", "compare", "mfcc_ext"):
         kwargs["device"] = args.device
     X, names = EXTRACTORS[args.feature](paths, **kwargs)
 
