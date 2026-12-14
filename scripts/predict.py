@@ -220,6 +220,19 @@ def solo_intervals(turns, min_len: float) -> list[tuple[float, float, str]]:
     return sorted(out)
 
 
+ASCII_TR = {"Angry": "Kizgin", "Calm": "Sakin", "Happy": "Mutlu", "Sad": "Uzgun"}
+
+
+def save_pieces(out_dir: Path, spk: str, pieces, P, labels) -> None:
+    """Copy every classified piece to out_dir, named speaker_start-end_prediction.wav, for listening."""
+    import shutil
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for (s, e, p), prob in zip(pieces, P):
+        lab = ASCII_TR.get(labels[int(np.argmax(prob))], "x")
+        shutil.copy(p, out_dir / f"{spk}_{s:05.1f}-{e:05.1f}_{lab}.wav")
+
+
 def cmd_predict_rttm(args, bundle, audio: Path) -> None:
     import soundfile as sf
 
@@ -254,6 +267,8 @@ def cmd_predict_rttm(args, bundle, audio: Path) -> None:
             continue
         P, mode = classify(bundle, [p for _, _, p in ok], [], not args.no_speaker_norm, args.device)
         print(f"[{spk}] {len(ok)} parça | mod: {mode}")
+        if args.save_dir:
+            save_pieces(Path(args.save_dir), spk, ok, P, labels)
         print_table(labels, [f"{s:6.1f}-{e:6.1f} sn" for s, e, _ in ok], P, first_col="zaman")
         dur = np.array([e - s for s, e, _ in ok])
         mean = (P * dur[:, None]).sum(0) / dur.sum()  # duration-weighted
@@ -319,6 +334,7 @@ def main() -> None:
     p.add_argument("--offset", type=float, default=0.0,
                    help="seconds to subtract from RTTM times (if diarization ran on the full video)")
     p.add_argument("--min-seg", type=float, default=0.5, help="shortest turn piece to classify (s)")
+    p.add_argument("--save-dir", help="with --rttm: save every classified piece here to listen to")
     p.add_argument("--no-speaker-norm", action="store_true", help="with --rttm: use the global model")
     p.add_argument("--device", default="cpu", help="cpu or cuda (Whisper / neural features)")
     args = ap.parse_args()
