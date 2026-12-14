@@ -24,6 +24,7 @@ dependencies = [
 [project.optional-dependencies]
 deep = ["torch", "torchaudio", "funasr", "huggingface_hub", "transformers"]
 diar = ["sherpa-onnx"]
+pyannote = ["pyannote.audio"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

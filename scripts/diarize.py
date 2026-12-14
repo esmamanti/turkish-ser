@@ -1,20 +1,26 @@
-"""Speaker diarization with pyannote segmentation-3.0 (ONNX, via sherpa-onnx).
+"""Speaker diarization: who speaks when. Two backends, same RTTM output.
+
+  sherpa    pyannote segmentation-3.0 (ONNX, via sherpa-onnx) + a speaker-embedding
+            model + simple clustering. Light: no torch, no Hugging Face token.
+  pyannote  the full pyannote speaker-diarization-community-1 pipeline (segmentation,
+            WeSpeaker embeddings, VBx clustering). Needs pyannote.audio and HF_TOKEN.
 
 Who speaks when? The result is an RTTM file that predict.py uses to judge every
 speaker against their own normal voice:
 
     python scripts/diarize.py D:\\yt_test\\tartisma1.wav --num-speakers 2
+    python scripts/diarize.py D:\\yt_test\\tartisma1.wav --num-speakers 2 --backend pyannote
     python scripts/predict.py predict D:\\yt_test\\tartisma1.wav --rttm results/diarization/tartisma1.rttm
 
-Steps inside sherpa-onnx:
+Steps inside the sherpa backend:
   1. pyannote segmentation-3.0 looks at 10 s windows and finds, frame by frame,
      which local speakers are active (also two at once)
   2. a speaker-embedding model turns every local speaker into a voice vector
   3. the vectors are clustered: into --num-speakers groups when the count is
      known, otherwise by a distance --threshold (lower = more speakers)
 
-Models are downloaded once into models/diarization/ (git-ignored).
-Requires: pip install sherpa-onnx
+sherpa models are downloaded once into models/diarization/ (git-ignored).
+Requires: pip install sherpa-onnx   |   pip install pyannote.audio  (+ $env:HF_TOKEN = "hf_...")
 """
 import argparse
 import sys
@@ -62,22 +68,12 @@ def segmentation_model() -> Path:
     return model
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("audio", type=Path)
-    ap.add_argument("--num-speakers", type=int, default=0, help="known speaker count (0 = find it with --threshold)")
-    ap.add_argument("--threshold", type=float, default=0.5,
-                    help="clustering distance when the count is unknown; lower -> more speakers")
-    ap.add_argument("--embedding", default="eres2net", choices=sorted(EMBEDDINGS))
-    ap.add_argument("--min-on", type=float, default=0.3, help="drop speech shorter than this (s)")
-    ap.add_argument("--min-off", type=float, default=0.5, help="fill pauses shorter than this (s)")
-    ap.add_argument("--out", type=Path, help="RTTM path (default: results/diarization/<audio name>.rttm)")
-    args = ap.parse_args()
+PYANNOTE_MODEL = "pyannote/speaker-diarization-community-1"
 
+
+def diarize_sherpa(audio: np.ndarray, args) -> list[tuple[float, float, str]]:
     import sherpa_onnx
 
-    if not args.audio.is_file():
-        raise SystemExit(f"Dosya bulunamadı: {args.audio}")
     emb = fetch(EMB_BASE + EMBEDDINGS[args.embedding], MODEL_DIR / EMBEDDINGS[args.embedding])
     config = sherpa_onnx.OfflineSpeakerDiarizationConfig(
         segmentation=sherpa_onnx.OfflineSpeakerSegmentationModelConfig(
@@ -91,27 +87,67 @@ def main() -> None:
     if not config.validate():
         raise SystemExit("sherpa-onnx config is invalid (model files?)")
     sd = sherpa_onnx.OfflineSpeakerDiarization(config)
-
-    audio = load_audio(args.audio, sr=sd.sample_rate)
     turns = sd.process(np.ascontiguousarray(audio, dtype=np.float32)).sort_by_start_time()
+    return [(t.start, t.end, str(t.speaker)) for t in turns]
+
+
+def diarize_pyannote(audio: np.ndarray, args) -> list[tuple[float, float, str]]:
+    import os
+
+    import torch
+    from pyannote.audio import Pipeline
+
+    token = os.environ.get("HF_TOKEN")
+    if not token:
+        raise SystemExit('HF_TOKEN yok. Önce:  $env:HF_TOKEN = "hf_..."')
+    device = args.device or ("cuda" if torch.cuda.is_available() else "cpu")
+    pipeline = Pipeline.from_pretrained(PYANNOTE_MODEL, token=token)
+    pipeline.to(torch.device(device))
+    kwargs = {"num_speakers": args.num_speakers} if args.num_speakers else {}
+    # The waveform is passed in memory, so no audio decoding backend is needed
+    output = pipeline({"waveform": torch.from_numpy(audio)[None], "sample_rate": 16000}, **kwargs)
+    ann = getattr(output, "speaker_diarization", output)
+    return sorted((float(seg.start), float(seg.end), str(label))
+                  for seg, _, label in ann.itertracks(yield_label=True))
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("audio", type=Path)
+    ap.add_argument("--num-speakers", type=int, default=0, help="known speaker count (0 = find it with --threshold)")
+    ap.add_argument("--threshold", type=float, default=0.5,
+                    help="clustering distance when the count is unknown; lower -> more speakers")
+    ap.add_argument("--embedding", default="eres2net", choices=sorted(EMBEDDINGS))
+    ap.add_argument("--min-on", type=float, default=0.3, help="drop speech shorter than this (s)")
+    ap.add_argument("--min-off", type=float, default=0.5, help="fill pauses shorter than this (s)")
+    ap.add_argument("--backend", default="sherpa", choices=["sherpa", "pyannote"])
+    ap.add_argument("--device", help="pyannote: cuda or cpu (default: cuda if available)")
+    ap.add_argument("--out", type=Path, help="RTTM path (default: results/diarization/<audio name>.rttm)")
+    args = ap.parse_args()
+
+    if not args.audio.is_file():
+        raise SystemExit(f"Dosya bulunamadı: {args.audio}")
+    audio = load_audio(args.audio, sr=16000)
+    turns = diarize_sherpa(audio, args) if args.backend == "sherpa" else diarize_pyannote(audio, args)
 
     # Name speakers by first appearance: Konusmaci_01, Konusmaci_02, ...
     names = {}
-    for t in turns:
-        names.setdefault(t.speaker, f"Konusmaci_{len(names) + 1:02d}")
-    out = args.out or ROOT / "results" / "diarization" / f"{args.audio.stem}.rttm"
+    for _, _, k in turns:
+        names.setdefault(k, f"Konusmaci_{len(names) + 1:02d}")
+    tag = "" if args.backend == "sherpa" else "_pyannote"
+    out = args.out or ROOT / "results" / "diarization" / f"{args.audio.stem}{tag}.rttm"
     out.parent.mkdir(parents=True, exist_ok=True)
     with open(out, "w", encoding="utf-8") as f:
-        for t in turns:
-            f.write(f"SPEAKER {args.audio.stem} 1 {t.start:.3f} {t.end - t.start:.3f} <NA> <NA> "
-                    f"{names[t.speaker]} <NA> <NA>\n")
+        for s0, e0, k in turns:
+            f.write(f"SPEAKER {args.audio.stem} 1 {s0:.3f} {e0 - s0:.3f} <NA> <NA> {names[k]} <NA> <NA>\n")
 
-    print(f"{len(audio) / sd.sample_rate:.1f} sn ses, {len(names)} konuşmacı ({args.embedding})")
+    what = args.embedding if args.backend == "sherpa" else "pyannote community-1"
+    print(f"{len(audio) / 16000:.1f} sn ses, {len(names)} konuşmacı ({what})")
     for spk, name in names.items():
-        mine = [t for t in turns if t.speaker == spk]
-        print(f"  {name}: {len(mine)} sıra, {sum(t.end - t.start for t in mine):.1f} sn")
-    for t in turns:
-        print(f"    {t.start:6.1f}-{t.end:6.1f}  {names[t.speaker]}")
+        mine = [(s0, e0) for s0, e0, k in turns if k == spk]
+        print(f"  {name}: {len(mine)} sıra, {sum(e0 - s0 for s0, e0 in mine):.1f} sn")
+    for s0, e0, k in turns:
+        print(f"    {s0:6.1f}-{e0:6.1f}  {names[k]}")
     print(f"-> {out}")
 
 
