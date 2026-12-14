@@ -59,6 +59,8 @@ def load_clips(set_dir: Path) -> list[dict]:
                 "auto_speakers": labels["not"].fillna("").astype(str).str.contains("diarization").any(),
                 "audio": {"ham": d / f"{name}.wav", "muziksiz": ana / "ses_muziksiz.wav"},
                 "rttm": ana / "konusmacilar.rttm"}
+        if labels["not"].fillna("").astype(str).str.contains("taslak").any():
+            print(f"! {name}: etiketlerde hâlâ 'taslak' satırlar var; dinleyip düzeltmeden sonuç güvenilmez")
         missing = [str(p) for p in [*clip["audio"].values(), clip["rttm"]] if not p.exists()]
         if missing:
             print(f"! {name} atlandı, eksik: {missing}\n  önce: python scripts/analyze.py {d / (name + '.wav')}")
