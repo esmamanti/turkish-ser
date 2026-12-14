@@ -121,6 +121,21 @@ data/manifests/turev.csv               # path, speaker, label, word, duration
 data/manifests/splits/turev_loso.json  # 5 fold
 ```
 
+## Tahmin (demo)
+
+Son modeli tüm konuşmacılarla bir kez eğitip yeni WAV dosyalarında duygu tahmini alır:
+
+```
+python scripts/predict.py train --feature whisper_small@12      # veya compare,mfcc_ext
+python scripts/predict.py predict kayit.wav --device cuda
+python scripts/predict.py predict "kayitlarim/*.wav" --ref-dir kayitlarim
+```
+
+`--ref-dir` aynı konuşmacının başka kayıtlarını (tercihen 20+) verir ve konuşmacı
+normalizasyonlu modeli açar; verilmezse daha az isabetli global model kullanılır.
+Sessiz veya çok kısa dosyalara tahmin yapılmaz. Modeller TurEV-DB'deki tek kelimelik
+oyunculu kayıtlarla eğitildiği için doğal, uzun konuşmada sonuçlar yalnızca fikir verir.
+
 ## Veri
 
 [TurEV-DB](https://github.com/Xeonen/TurEV-DB) (Canpolat, Ormanoğlu, Zeyrek, SLTU 2020): 1.735 tek kelimelik kayıt, 6 konuşmacı, 4 duygu (Angry, Calm, Happy, Sad). Lisans CC BY-NC-ND 4.0, bu yüzden ses dosyaları repoda yoktur.

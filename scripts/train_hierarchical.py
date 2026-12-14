@@ -12,6 +12,7 @@ Usage:
     python scripts/train_hierarchical.py
     python scripts/train_hierarchical.py --low-features egemaps_vq
     python scripts/train_hierarchical.py --low-features egemaps_vq --oracle-arousal   # upper bound
+    python scripts/train_hierarchical.py --arousal-features whisper_small@12        # Whisper decides arousal
 
 Feature sets: base (= compare + mfcc_ext), egemaps, egemaps_vq (pitch, formants and
 voice-quality descriptors of eGeMAPS), compare_vq (F0, voicing, jitter, shimmer, HNR
@@ -32,7 +33,7 @@ from sklearn.preprocessing import StandardScaler
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-from train_eval import speaker_normalize  # noqa: E402
+from train_eval import select_layers, speaker_normalize  # noqa: E402
 from ser.dataset import read_manifest, read_splits  # noqa: E402
 from ser.metrics import summarize  # noqa: E402
 from ser.results import save_results  # noqa: E402
@@ -56,6 +57,8 @@ def main() -> None:
     ap.add_argument("--low-features", default="egemaps_vq",
                     choices=["base", "egemaps", "egemaps_vq", "compare_vq"],
                     help="features of the Calm-vs-Sad expert")
+    ap.add_argument("--arousal-features", default="base",
+                    help="features of stage 1: base, or any cached feature such as whisper_small@12")
     ap.add_argument("--oracle-arousal", action="store_true",
                     help="use the true arousal instead of stage 1 (shows the ceiling of stage 2)")
     args = ap.parse_args()
@@ -65,11 +68,13 @@ def main() -> None:
     ref = np.ones(len(y), dtype=bool)
 
     def load(name):
-        z = np.load(ROOT / cfg["features_dir"] / f"{cfg['name']}_{name}_norm.npz", allow_pickle=True)
+        base_name, _, layer = name.partition("@")
+        z = np.load(ROOT / cfg["features_dir"] / f"{cfg['name']}_{base_name}_norm.npz", allow_pickle=True)
         if list(z["paths"]) != list(df.path):
-            raise SystemExit(f"{name} features do not match the manifest; re-run extract_features.py")
-        X = speaker_normalize(np.nan_to_num(z["X"]).astype(np.float32), spk, ref)
-        return X, np.array([str(n) for n in z["feature_names"]])
+            raise SystemExit(f"{base_name} features do not match the manifest; re-run extract_features.py")
+        X = select_layers(np.nan_to_num(z["X"]).astype(np.float32), layer)
+        names = np.array([str(n) for n in z["feature_names"]]) if "feature_names" in z.files else None
+        return speaker_normalize(X, spk, ref), names
 
     E, e_names = load("egemaps")
     C, c_names = load("compare")
@@ -82,6 +87,7 @@ def main() -> None:
         "compare_vq": C[:, [n.split("_sma")[0] in VQ_COMPARE for n in c_names]],
     }
     X_low = sets[args.low_features]
+    X_aro = base if args.arousal_features == "base" else load(args.arousal_features)[0]
     is_high = np.isin(y, HIGH)
     arousal = np.where(is_high, "High", "Low")
 
@@ -94,7 +100,7 @@ def main() -> None:
         if args.oracle_arousal:
             stage1 = arousal[te]
         else:
-            stage1 = fit(base[tr], arousal[tr], spk[tr]).predict(base[te])
+            stage1 = fit(X_aro[tr], arousal[tr], spk[tr]).predict(X_aro[te])
         hi_tr, lo_tr = tr & is_high, tr & ~is_high
         p_hi = fit(base[hi_tr], y[hi_tr], spk[hi_tr]).predict(base[te])
         p_lo = fit(X_low[lo_tr], y[lo_tr], spk[lo_tr]).predict(X_low[te])
@@ -111,10 +117,12 @@ def main() -> None:
 
     folds = pd.DataFrame(rows)
     print(f"mean arousal acc {folds.arousal_acc.mean():.3f} | mean Calm/Sad F1 {folds.calm_sad_f1.mean():.3f}")
-    meta = {"feature": f"compare,mfcc_ext|low:{args.low_features}", "model": "hier_logreg",
+    meta = {"feature": f"compare,mfcc_ext|arousal:{args.arousal_features}|low:{args.low_features}", "model": "hier_logreg",
             "loudness_norm": True, "speaker_norm": True, "task": "emotion4",
             "oracle_arousal": args.oracle_arousal}
-    name = f"{cfg['name']}_hier_low-{args.low_features}_norm_spknorm_logreg" + ("_oracle" if args.oracle_arousal else "")
+    aro_tag = "" if args.arousal_features == "base" else f"_aro-{args.arousal_features.replace('@', '-')}"
+    name = (f"{cfg['name']}_hier{aro_tag}_low-{args.low_features}_norm_spknorm_logreg"
+            + ("_oracle" if args.oracle_arousal else ""))
     save_results(ROOT / cfg["results_dir"] / name, df, preds, tested, folds, cfg["labels"], meta)
 
 
