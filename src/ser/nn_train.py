@@ -57,8 +57,18 @@ def speaker_normalize_seq(X: np.ndarray, lengths: np.ndarray, spk: np.ndarray) -
 
 
 def mask_augment(x: torch.Tensor, max_f: int = 8, max_t: int = 15) -> torch.Tensor:
-    """One random feature-band mask and one time mask per example; last axis = time."""
+    """One random feature-band mask and one time mask per example; last axis = time.
+
+    For raw waveforms (B, samples) only a time mask is applied (up to 5% of the clip).
+    """
     x = x.clone()
+    if x.dim() == 2:
+        T = x.shape[-1]
+        for i in range(x.shape[0]):
+            t = np.random.randint(0, T // 20 + 1)
+            t0 = np.random.randint(0, T - t + 1)
+            x[i, t0:t0 + t] = 0
+        return x
     F, T = x.shape[-2], x.shape[-1]
     for i in range(x.shape[0]):
         f = np.random.randint(0, min(max_f, F // 4) + 1)
@@ -144,11 +154,26 @@ def _train_one(build_model, X, L, y, Xva, Lva, yva, n_classes, cfg, seed, labels
     return model, {"epochs": cfg.epochs}
 
 
+def embed_all(model, X, L, cfg: TrainConfig, batch: int = 32) -> np.ndarray:
+    """Pooled embeddings (model.embed) for every row of X."""
+    model.eval()
+    out = []
+    with torch.no_grad():
+        for i in range(0, len(X), batch):
+            xb = torch.from_numpy(X[i:i + batch]).to(cfg.device)
+            lb = torch.from_numpy(L[i:i + batch]).to(cfg.device)
+            with torch.autocast("cuda", enabled=cfg.amp and cfg.device.startswith("cuda")):
+                out.append(model.embed(xb, lengths=lb).float().cpu().numpy())
+    return np.concatenate(out)
+
+
 def loso_train(build_model, X, lengths, y_names, spk, folds, labels, cfg: TrainConfig,
-               train_only=(), normalize_fold=None):
+               train_only=(), normalize_fold=None, post_fit=None):
     """Run every fold; returns (predicted label per clip, tested mask, list of fold dicts).
 
     normalize_fold(X, tr_mask) -> X lets a script standardize with training statistics only.
+    post_fit(model, X, lengths, tr_mask, te_mask) -> class probabilities for the test rows
+    replaces the model's own head (e.g. a speaker-normalized probe on its embeddings).
     """
     lab2id = {l: i for i, l in enumerate(labels)}
     y = np.array([lab2id[v] for v in y_names], dtype=np.int64)
@@ -175,7 +200,8 @@ def loso_train(build_model, X, lengths, y_names, spk, folds, labels, cfg: TrainC
         for seed in cfg.seeds:
             model, meta = _train_one(build_model, Xf[tr], lengths[tr], y[tr], Xva, Lva, yva,
                                      len(labels), cfg, seed, labels)
-            probs = probs + _predict_proba(model, Xf[te], lengths[te], cfg) / len(cfg.seeds)
+            p = post_fit(model, Xf, lengths, tr_all, te) if post_fit else _predict_proba(model, Xf[te], lengths[te], cfg)
+            probs = probs + p / len(cfg.seeds)
             info.append(meta)
             del model
             if cfg.device.startswith("cuda"):

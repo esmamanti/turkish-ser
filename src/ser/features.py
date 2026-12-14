@@ -91,13 +91,16 @@ def hf_layers(
     channel: str = "clean",
     model_id: str = "microsoft/wavlm-base-plus",
     device: str = "cpu",
+    window_sec: float | None = None,
 ) -> tuple[np.ndarray, list[str]]:
     """Mean-pooled hidden states of EVERY layer of a Hugging Face speech encoder.
 
     Returns X with shape (n_clips, n_layers + 1, hidden_size); index 0 is the
     input embedding layer. Pick a layer later with "<feature>@<k>" in train_eval.
     Whisper: only the encoder is used; frames past the real audio length (the
-    input is padded to 30 s) are excluded from the mean.
+    input is padded to 30 s) are excluded from the mean. With `window_sec` the
+    encoder runs on that window instead of 30 s (positional embeddings are cut),
+    which is how finetune_hf.py feeds Whisper; useful to compare the two.
     Requires: pip install transformers torch
     """
     import torch
@@ -107,15 +110,24 @@ def hf_layers(
     fe = AutoFeatureExtractor.from_pretrained(model_id)
     model = AutoModel.from_pretrained(model_id)
     encoder = model.get_encoder() if is_whisper else model
+    max_frames = None
+    if is_whisper and window_sec:
+        from ser.models import shorten_whisper_encoder
+
+        max_frames = int(window_sec * 100)
+        shorten_whisper_encoder(encoder, max_frames // 2)
     encoder.to(device).eval()
 
     rows = []
     for p in tqdm(list(paths), desc=model_id.split("/")[-1]):
         y = _load(p, sr, loudness_norm, channel)
+        if max_frames:
+            y = y[: int(sr * max_frames / 100)]
         inputs = fe(y, sampling_rate=sr, return_tensors="pt")
         with torch.no_grad():
             if is_whisper:
-                out = encoder(inputs.input_features.to(device), output_hidden_states=True)
+                feats = inputs.input_features[..., :max_frames] if max_frames else inputs.input_features
+                out = encoder(feats.to(device), output_hidden_states=True)
                 n = max(1, int(np.ceil(len(y) / sr * 50)))  # encoder runs at 50 frames/s
             else:
                 out = encoder(inputs.input_values.to(device), output_hidden_states=True)
@@ -135,4 +147,10 @@ EXTRACTORS = {
     "wavlm_base_plus": partial(hf_layers, model_id="microsoft/wavlm-base-plus"),
     "whisper_small": partial(hf_layers, model_id="openai/whisper-small"),
     "whisper_medium": partial(hf_layers, model_id="openai/whisper-medium"),
+    # Whisper on a 2.5 s window, as in fine-tuning (diagnostic for the shortened input)
+    "whisper_small_short": partial(hf_layers, model_id="openai/whisper-small", window_sec=2.5),
+    # English models already fine-tuned for emotion (IEMOCAP / MSP-Podcast); none saw TurEV-DB
+    "w2v2_superb_er": partial(hf_layers, model_id="superb/wav2vec2-base-superb-er"),
+    "hubert_large_superb_er": partial(hf_layers, model_id="superb/hubert-large-superb-er"),
+    "w2v2_msp_dim": partial(hf_layers, model_id="audeering/wav2vec2-large-robust-12-ft-emotion-msp-dim"),
 }

@@ -21,7 +21,7 @@ turkish-ser/
 │   ├── dataset.py      # manifest ve split okuma
 │   ├── features.py     # eGeMAPS, MFCC istatistikleri, emotion2vec
 │   ├── classifiers.py  # duygu başına GMM sınıflandırıcı
-│   ├── models.py       # CNN-BiLSTM, LLD BiGRU / 1D-CNN, Whisper ince ayarı
+│   ├── models.py       # CNN-BiLSTM, LLD BiGRU / 1D-CNN, Whisper ve wav2vec2/HuBERT ince ayarı
 │   ├── nn_train.py     # sinir ağları için ortak LOSO eğitim döngüsü
 │   ├── nn_cli.py       # sinir ağı scriptlerinin ortak argümanları
 │   ├── tasks.py        # emotion4, arousal, valence etiket eşlemeleri
@@ -100,7 +100,13 @@ python scripts\train_eval.py --feature whisper_small@8 --model logreg --loudness
 python scripts\train_cnn.py --loudness-norm --speaker-norm --seeds 0 1 2 3 4 --mixup 0.4   # log-mel CNN-BiLSTM
 python scripts\train_seq.py --model gru --loudness-norm --speaker-norm                    # eGeMAPS LLD + BiGRU
 python scripts\train_seq.py --model cnn1d --loudness-norm --speaker-norm                  # eGeMAPS LLD + 1D-CNN
-python scripts\finetune_whisper.py --train-layers 2 --loudness-norm                       # GPU önerilir
+python scripts\finetune_hf.py --model-id openai/whisper-small --train-layers 2 --loudness-norm   # GPU önerilir
+
+# İngilizce duygu modelleri -> Türkçe (diller arası transfer)
+python scripts\zero_shot_hf.py --model-id superb/wav2vec2-base-superb-er                  # eğitimsiz
+python scripts\extract_features.py --feature hubert_large_superb_er --loudness-norm --device cuda
+python scripts\layer_probe.py --feature hubert_large_superb_er --loudness-norm --speaker-norm
+python scripts\finetune_hf.py --model-id superb/hubert-large-superb-er --train-layers 2 --loudness-norm
 
 # İkili görevler: arousal (High/Low), valence (Positive/Negative)
 python scripts\train_eval.py --feature emotion2vec --model logreg --speaker-norm --task arousal

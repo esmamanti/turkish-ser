@@ -91,12 +91,44 @@ class LLDCNN1D(nn.Module):
         return self.head(masked_attention_pool(h, self.att, lengths))
 
 
-class WhisperEmotion(nn.Module):
+def shorten_whisper_encoder(enc, n_pos: int) -> None:
+    """Cut Whisper's positional embeddings to `n_pos` encoder frames (2 log-mel frames each).
+
+    Whisper is trained on 30 s windows (1500 positions); for clips of 1-2 s this
+    lets the encoder run on e.g. 2.5 s (125 positions) instead of 30 s of padding.
+    """
+    enc.embed_positions.weight.data = enc.embed_positions.weight.data[:n_pos].clone()
+    enc.embed_positions.num_embeddings = n_pos
+    enc.config.max_source_positions = n_pos
+
+
+class _PooledHead(nn.Module):
+    """Attention pooling over encoder frames + linear classifier; `embed` returns the pooled vector."""
+
+    def _init_head(self, d: int, n_classes: int, dropout: float):
+        self.att = nn.Linear(d, 1)
+        self.head = nn.Sequential(nn.Dropout(dropout), nn.Linear(d, n_classes))
+
+    def param_groups(self, lr: float):
+        enc = [p for p in self.encoder.parameters() if p.requires_grad]
+        groups = [{"params": list(self.att.parameters()) + list(self.head.parameters()), "lr": lr}]
+        if enc:
+            groups.append({"params": enc, "lr": lr * self.encoder_lr_scale})
+        return groups
+
+    def embed(self, x: torch.Tensor, lengths: torch.Tensor | None = None) -> torch.Tensor:
+        h, enc_len = self._frames(x, lengths)
+        return masked_attention_pool(h, self.att, enc_len)
+
+    def forward(self, x: torch.Tensor, lengths: torch.Tensor | None = None) -> torch.Tensor:
+        return self.head(self.embed(x, lengths))
+
+
+class WhisperEmotion(_PooledHead):
     """Whisper encoder with the top `train_layers` layers fine-tuned and an attention-pooling head.
 
-    The encoder normally expects 30 s of input; here its positional embeddings are cut to
-    `max_frames // 2` so short clips are not padded to 30 s (about 12x faster for 2.5 s).
-    Input: log-mel (B, n_mels, max_frames) from WhisperFeatureExtractor, cut to max_frames.
+    Input: log-mel (B, n_mels, max_frames) from WhisperFeatureExtractor. With
+    max_frames < 3000 the positional embeddings are shortened (see shorten_whisper_encoder).
     """
 
     def __init__(self, model_id: str, n_classes: int, train_layers: int = 2, max_frames: int = 250,
@@ -105,34 +137,54 @@ class WhisperEmotion(nn.Module):
         from transformers import WhisperModel
 
         enc = WhisperModel.from_pretrained(model_id).get_encoder()
-        n_pos = max_frames // 2                                   # conv front-end halves the frame rate
-        enc.embed_positions.weight.data = enc.embed_positions.weight.data[:n_pos].clone()
-        enc.embed_positions.num_embeddings = n_pos
-        enc.config.max_source_positions = n_pos
+        if max_frames < 3000:
+            shorten_whisper_encoder(enc, max_frames // 2)
         for p in enc.parameters():
             p.requires_grad = False
-        self.trained = list(enc.layers[len(enc.layers) - train_layers:]) if train_layers > 0 else []
-        for layer in self.trained:
-            for p in layer.parameters():
-                p.requires_grad = True
         if train_layers > 0:
+            for layer in enc.layers[len(enc.layers) - train_layers:]:
+                for p in layer.parameters():
+                    p.requires_grad = True
             for p in enc.layer_norm.parameters():
                 p.requires_grad = True
         self.encoder = enc
-        d = enc.config.d_model
-        self.att = nn.Linear(d, 1)
-        self.head = nn.Sequential(nn.Dropout(dropout), nn.Linear(d, n_classes))
         self.encoder_lr_scale = encoder_lr_scale
+        self._init_head(enc.config.d_model, n_classes, dropout)
 
-    def param_groups(self, lr: float):
-        enc = [p for p in self.encoder.parameters() if p.requires_grad]
-        head = list(self.att.parameters()) + list(self.head.parameters())
-        groups = [{"params": head, "lr": lr}]
-        if enc:
-            groups.append({"params": enc, "lr": lr * self.encoder_lr_scale})
-        return groups
-
-    def forward(self, x: torch.Tensor, lengths: torch.Tensor | None = None) -> torch.Tensor:
+    def _frames(self, x, lengths):
         h = self.encoder(x).last_hidden_state                     # (B, max_frames/2, D)
         enc_len = None if lengths is None else torch.div(lengths + 1, 2, rounding_mode="floor")
-        return self.head(masked_attention_pool(h, self.att, enc_len))
+        return h, enc_len
+
+
+class SpeechEncoderEmotion(_PooledHead):
+    """wav2vec2 / HuBERT / WavLM encoder (any HF AutoModel taking raw audio) fine-tuned for emotion.
+
+    The CNN feature encoder always stays frozen; the top `train_layers` transformer
+    layers are trained with a smaller learning rate than the new head.
+    Input: waveform (B, samples); lengths in samples.
+    """
+
+    def __init__(self, model_id: str, n_classes: int, train_layers: int = 2,
+                 dropout: float = 0.2, encoder_lr_scale: float = 0.05):
+        super().__init__()
+        from transformers import AutoModel
+
+        enc = AutoModel.from_pretrained(model_id)
+        for p in enc.parameters():
+            p.requires_grad = False
+        layers = enc.encoder.layers
+        if train_layers > 0:
+            for layer in layers[len(layers) - train_layers:]:
+                for p in layer.parameters():
+                    p.requires_grad = True
+        self.encoder = enc
+        self.encoder_lr_scale = encoder_lr_scale
+        self._init_head(enc.config.hidden_size, n_classes, dropout)
+
+    def _frames(self, x, lengths):
+        h = self.encoder(x).last_hidden_state                     # (B, frames, D), ~50 frames/s
+        enc_len = None
+        if lengths is not None:
+            enc_len = torch.clamp(torch.div(lengths, 320, rounding_mode="floor"), min=1, max=h.shape[1])
+        return h, enc_len
