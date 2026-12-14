@@ -135,8 +135,12 @@ def cmd_predict(args, cfg) -> None:
     print(f"model: {model_path.name} ({bundle['feature']})")
 
     files = expand(args.files)
+    missing = [f for f in files if not f.is_file()]
+    if missing:
+        raise SystemExit("Dosya bulunamadı: " + ", ".join(str(f) for f in missing)
+                         + "\nTam yolu verin, örn. D:\\kayitlar\\kizgin1.wav")
     if not files:
-        raise SystemExit("No audio files given")
+        raise SystemExit("Ses dosyası verilmedi (.wav/.flac/.mp3/.ogg)")
     usable, skipped = [], {}
     for f in files:
         reason = speech_check(f, sr)
