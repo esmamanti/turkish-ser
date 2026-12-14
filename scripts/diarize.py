@@ -9,7 +9,7 @@ Who speaks when? The result is an RTTM file that predict.py uses to judge every
 speaker against their own normal voice:
 
     python scripts/diarize.py D:\\yt_test\\tartisma1.wav --num-speakers 2
-    python scripts/diarize.py D:\\yt_test\\tartisma1.wav --num-speakers 2 --backend pyannote
+    python scripts/diarize.py D:\\yt_test\\tartisma1.wav --num-speakers 2 --backend sherpa   # no token needed
     python scripts/predict.py predict D:\\yt_test\\tartisma1.wav --rttm results/diarization/tartisma1.rttm
 
 Steps inside the sherpa backend:
@@ -120,7 +120,7 @@ def main() -> None:
     ap.add_argument("--embedding", default="eres2net", choices=sorted(EMBEDDINGS))
     ap.add_argument("--min-on", type=float, default=0.3, help="drop speech shorter than this (s)")
     ap.add_argument("--min-off", type=float, default=0.5, help="fill pauses shorter than this (s)")
-    ap.add_argument("--backend", default="sherpa", choices=["sherpa", "pyannote"])
+    ap.add_argument("--backend", default="pyannote", choices=["sherpa", "pyannote"])
     ap.add_argument("--device", help="pyannote: cuda or cpu (default: cuda if available)")
     ap.add_argument("--out", type=Path, help="RTTM path (default: results/diarization/<audio name>.rttm)")
     args = ap.parse_args()
@@ -134,7 +134,7 @@ def main() -> None:
     names = {}
     for _, _, k in turns:
         names.setdefault(k, f"Konusmaci_{len(names) + 1:02d}")
-    tag = "" if args.backend == "sherpa" else "_pyannote"
+    tag = "_sherpa" if args.backend == "sherpa" else ""
     out = args.out or ROOT / "results" / "diarization" / f"{args.audio.stem}{tag}.rttm"
     out.parent.mkdir(parents=True, exist_ok=True)
     with open(out, "w", encoding="utf-8") as f:
