@@ -4,8 +4,8 @@ Ara sonuç dosyaları silinse de rapora girecek sayılar burada tutulur.
 
 ## Gerçek kayıt testi: `tartisma1`
 
-- **Kaynak:** YouTube dizi sahnesi, 5:35–6:10 (yaklaşık 37 sn). İki kişi (bir kadın, bir erkek) tartışıyor, arkada müzik var. Ses dosyası telif nedeniyle repoda değil (`data/test/tartisma1/`, git-ignored).
-- **Etiketler:** Manti parçaları dinleyerek etiketledi (`data/test/tartisma1/etiketler.csv`).
+- **Kaynak:** YouTube dizi sahnesi, 5:35–6:10 (yaklaşık 37 sn). İki kişi (bir kadın, bir erkek) tartışıyor, arkada müzik var. Ses dosyası telif nedeniyle repoda değil (`data/dev/tartisma1/`, git-ignored).
+- **Etiketler:** Manti parçaları dinleyerek etiketledi (`data/dev/tartisma1/etiketler.csv`).
   - 13 satır: 12 tanesi puanlanır (8 Kızgın, 4 Üzgün).
   - 22.3–24.6 sn üst üste konuşma, puana girmez.
   - Konuşmacılar "1" ve "2" olarak adlandırıldı.
@@ -81,6 +81,17 @@ Referans çizgisi: her parçaya "Kızgın" demek 0.67 doğruluk ve 0.40 macro-F1
 - **`analyze.py` sonucu (Whisper, global, müziksiz):** Konuşmacı 2'nin 12 parçasından 11'i Üzgün bulundu. Yanlış olan tek parça (66.3 sn) Kızgın 0.48 / Üzgün 0.36 ile kararsız kaldı. İki konuşmacının özeti de Üzgün çıktı (0.53 ve 0.54).
 - **Yorum:** Model tamamen üzgün bir sahneyi tanıyor, ama tartışma sahnesinin içindeki üzgün anları kaçırıyor (`tartisma1`'de 4 üzgün parçanın hepsi Kızgın sanıldı).
 
-## Test seti değerlendirmesi
+## Değerlendirme düzeni: dev / test ayrımı (kopya önlemi)
 
-`scripts/eval_testset.py`, `data/test/` altındaki tüm klipleri birlikte puanlar. Parça özellikleri ve olasılıklar `results/testset/` altına kaydedilir.
+- **`data/dev/` (tartisma1, uzgun1):** Yöntem denemeleri ve seçimler burada yapılır. Buradaki skorlar seçim sürecine karıştığı için iyimser kabul edilir.
+- **`data/test/`:** Yeni, farklı kişilerden klipler. Seçim dondurulduktan sonra **bir kez** çalıştırılır; raporda verilecek sayı budur.
+- **Etiketi diarization'dan alınan klipler** (`uzgun1`) konuşmacı ayrımı puanına girmez. Diarization'ı kendi çıktısıyla ölçmek her zaman %100 verirdi.
+- **Raporda dürüstlük:** Denenen tüm yöntemler tabloda gösterilir, sadece en iyisi değil.
+
+`scripts/eval_testset.py --set dev|test` kliplerin hepsini birlikte puanlar. Üç kesim yöntemini karşılaştırır:
+
+- **pencere:** Konuşmacı ayrımı yok, 2 sn'lik sabit pencereler.
+- **diarization:** `analyze.py` gibi, konuşma sıralarından kesilir.
+- **etiket:** Etiket sınırlarından kesilir. Gerçek bir sistemde bu bilgi olmadığı için yalnızca üst sınırdır.
+
+İlk `eval_clip.py` ölçümlerinde parçalar etiket sınırlarından kesiliyordu. Yani o tablolar da "etiket" kesimine karşılık gelir ve gerçek kullanıma göre iyimserdir.
