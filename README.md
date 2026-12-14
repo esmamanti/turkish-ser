@@ -131,7 +131,8 @@ python scripts/predict.py predict kayit.wav --device cuda
 python scripts/predict.py predict "kayitlarim/*.wav" --ref-dir kayitlarim
 ```
 
-Çok konuşmacılı kayıtta diarization çıktısı (RTTM) verilirse (`--rttm sahne.rttm`) tahmin konuşmacı
+Çok konuşmacılı kayıtta önce `python scripts/diarize.py kayit.wav --num-speakers 2` ile
+konuşmacılar ayrılır (pyannote segmentation-3.0, sherpa-onnx; `pip install -e .[diar]`). Diarization çıktısı (RTTM) verilirse (`--rttm sahne.rttm`) tahmin konuşmacı
 sırası bazında yapılır, her konuşmacı kendi konuşmalarıyla normalize edilir ve üst üste
 konuşulan kısımlar atlanır. `--ref-dir` aynı konuşmacının başka kayıtlarını (tercihen 20+) verir ve konuşmacı
 normalizasyonlu modeli açar; verilmezse daha az isabetli global model kullanılır.

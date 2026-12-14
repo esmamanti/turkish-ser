@@ -23,6 +23,7 @@ dependencies = [
 
 [project.optional-dependencies]
 deep = ["torch", "torchaudio", "funasr", "huggingface_hub", "transformers"]
+diar = ["sherpa-onnx"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
