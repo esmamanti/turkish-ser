@@ -167,7 +167,10 @@ def classify(bundle, usable: list[Path], ref_files: list[Path], use_speaker_norm
     else:
         if use_speaker_norm:
             print("  uyarı: referans için en az 5 kayıt gerekli; global model kullanılıyor")
-        Xn, model, mode = X[: len(usable)], bundle["global_model"], "global (konuşmacı referansı yok, daha az isabetli)"
+            mode = "global (konuşmacı referansı yetersiz)"
+        else:
+            mode = "global (konuşmacı normalizasyonu kapalı)"
+        Xn, model = X[: len(usable)], bundle["global_model"]
     order = [list(model.classes_).index(c) for c in bundle["labels"]]
     return model.predict_proba(Xn)[:, order], mode
 

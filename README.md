@@ -121,6 +121,15 @@ data/manifests/turev.csv               # path, speaker, label, word, duration
 data/manifests/splits/turev_loso.json  # 5 fold
 ```
 
+## Gerçek kayıt analizi
+
+Çok konuşmacılı, müzikli bir kayıt için tek komut: konuşmacı ayrımı (ham ses, pyannote) →
+müzik ayırma (Demucs) → konuşmacı sırası başına duygu tahmini:
+
+```
+python scripts/analyze.py kayit.wav --num-speakers 2 --device cuda
+```
+
 ## Tahmin (demo)
 
 Son modeli tüm konuşmacılarla bir kez eğitip yeni WAV dosyalarında duygu tahmini alır:
