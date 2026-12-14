@@ -73,3 +73,14 @@ Referans çizgisi: her parçaya "Kızgın" demek 0.67 doğruluk ve 0.40 macro-F1
 
 - **GPU belleği:** pyannote varsayılan ayarla 6 GB'lık kartta 10.6 GB istedi. Batch boyutu 8'e indirildi ve diarization sonrası GPU belleği boşaltılıyor.
 - **Model seçimi:** `predict.py` önceden en yeni modeli seçiyordu ve yanlışlıkla ComParE modeli kullanıldı. Artık varsayılan Whisper.
+
+## Gerçek kayıt testi: `uzgun1`
+
+- **Kaynak:** Aynı iki kişinin başka bir sahnesi, YouTube 3:00–4:02. Manti'ye göre ikisi de konuşuyor ve sahnenin tamamı üzgün.
+- **Etiketler:** Parça parça dinlenmedi. Diarization (pyannote, ham ses) sıralarının hepsi "Uzgun" olarak etiketlendi ve konuşmacı adları diarization'dan alındı. Raporda bu kaba etiketleme belirtilmeli. Toplam 25 satır var, üst üste konuşma yok.
+- **`analyze.py` sonucu (Whisper, global, müziksiz):** Konuşmacı 2'nin 12 parçasından 11'i Üzgün bulundu. Yanlış olan tek parça (66.3 sn) Kızgın 0.48 / Üzgün 0.36 ile kararsız kaldı. İki konuşmacının özeti de Üzgün çıktı (0.53 ve 0.54).
+- **Yorum:** Model tamamen üzgün bir sahneyi tanıyor, ama tartışma sahnesinin içindeki üzgün anları kaçırıyor (`tartisma1`'de 4 üzgün parçanın hepsi Kızgın sanıldı).
+
+## Test seti değerlendirmesi
+
+`scripts/eval_testset.py`, `data/test/` altındaki tüm klipleri birlikte puanlar. Parça özellikleri ve olasılıklar `results/testset/` altına kaydedilir.
