@@ -37,7 +37,7 @@ def main() -> None:
     ap.add_argument("audio", type=Path)
     ap.add_argument("--num-speakers", type=int, default=0, help="known speaker count (0 = let the model decide)")
     ap.add_argument("--backend", default="pyannote", choices=["pyannote", "sherpa"])
-    ap.add_argument("--model", help="predict.py .joblib (default: the newest in models/)")
+    ap.add_argument("--model", help="predict.py .joblib (default: the Whisper model in models/)")
     ap.add_argument("--speaker-norm", action="store_true",
                     help="normalize every speaker with their own turns (needs neutral speech per speaker)")
     ap.add_argument("--no-separate", action="store_true", help="skip Demucs (predict on the original audio)")

@@ -148,7 +148,9 @@ def load_bundle(args):
         found = sorted((ROOT / "models").glob("*.joblib"), key=lambda p: p.stat().st_mtime)
         if not found:
             raise SystemExit("No model found; run: python scripts/predict.py train --feature whisper_small@12")
-        model_path = found[-1]
+        # Whisper is the best model on TurEV-DB and on the real test clip; fall back to the newest one
+        whisper = [p for p in found if "whisper" in p.name]
+        model_path = (whisper or found)[-1]
     bundle = joblib.load(model_path)
     print(f"model: {model_path.name} ({bundle['feature']})")
     return bundle
@@ -331,7 +333,7 @@ def main() -> None:
     t.add_argument("--out", help="output .joblib (default: models/<dataset>_<feature>.joblib)")
     p = sub.add_parser("predict", help="predict emotions of audio files")
     p.add_argument("files", nargs="+", help="audio files or wildcards")
-    p.add_argument("--model", help="trained .joblib (default: the newest in models/)")
+    p.add_argument("--model", help="trained .joblib (default: the Whisper model in models/, else the newest)")
     p.add_argument("--ref-dir", help="folder with other recordings of the same speaker")
     p.add_argument("--window", type=float, help="split long files into windows of this many seconds")
     p.add_argument("--hop", type=float, help="seconds between window starts (default: = window)")
