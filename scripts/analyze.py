@@ -44,6 +44,8 @@ def main() -> None:
     ap.add_argument("--window", type=float, default=3.0, help="longest piece fed to the emotion model (s)")
     ap.add_argument("--min-seg", type=float, default=0.5)
     ap.add_argument("--device", default="cuda", help="cuda or cpu")
+    ap.add_argument("--demucs-device", help="device for Demucs only (default: --device); cpu if GPU memory is short")
+    ap.add_argument("--batch-size", type=int, default=8, help="pyannote batch size (lower if GPU memory runs out)")
     args = ap.parse_args()
     if not args.audio.is_file():
         raise SystemExit(f"Dosya bulunamadı: {args.audio}")
@@ -54,7 +56,7 @@ def main() -> None:
     print(f"[1/3] konuşmacı ayrımı ({args.backend})")
     audio = load_audio(args.audio, sr=16000)
     dargs = SimpleNamespace(num_speakers=args.num_speakers, threshold=0.5, embedding="eres2net",
-                            min_on=0.3, min_off=0.5, device=args.device)
+                            min_on=0.3, min_off=0.5, device=args.device, batch_size=args.batch_size)
     turns = (diarize.diarize_pyannote if args.backend == "pyannote" else diarize.diarize_sherpa)(audio, dargs)
     names = {}
     for _, _, k in turns:
@@ -77,7 +79,11 @@ def main() -> None:
         else:
             print("[2/3] müzik ayırma (Demucs)")
             from ser.separate import demucs_vocals
-            demucs_vocals(args.audio, emo_audio, device=args.device)
+            try:
+                demucs_vocals(args.audio, emo_audio, device=args.demucs_device or args.device)
+            except Exception as exc:  # e.g. CUDA out of memory: tell the user how to continue
+                emo_audio.unlink(missing_ok=True)
+                raise SystemExit(f"Demucs hatası: {exc}\nCPU ile deneyin: --demucs-device cpu") from exc
 
     # 3) Emotion per speaker turn on the music-free audio
     print("[3/3] duygu tahmini\n")

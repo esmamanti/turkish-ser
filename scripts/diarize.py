@@ -103,12 +103,20 @@ def diarize_pyannote(audio: np.ndarray, args) -> list[tuple[float, float, str]]:
     device = args.device or ("cuda" if torch.cuda.is_available() else "cpu")
     pipeline = Pipeline.from_pretrained(PYANNOTE_MODEL, token=token)
     pipeline.to(torch.device(device))
+    # Smaller batches: the defaults can ask for >10 GB of GPU memory on a 6 GB card
+    for name in ("embedding_batch_size", "segmentation_batch_size"):
+        if hasattr(pipeline, name):
+            setattr(pipeline, name, args.batch_size)
     kwargs = {"num_speakers": args.num_speakers} if args.num_speakers else {}
     # The waveform is passed in memory, so no audio decoding backend is needed
     output = pipeline({"waveform": torch.from_numpy(audio)[None], "sample_rate": 16000}, **kwargs)
     ann = getattr(output, "speaker_diarization", output)
-    return sorted((float(seg.start), float(seg.end), str(label))
-                  for seg, _, label in ann.itertracks(yield_label=True))
+    turns = sorted((float(seg.start), float(seg.end), str(label))
+                   for seg, _, label in ann.itertracks(yield_label=True))
+    del pipeline, output  # free GPU memory for the next step (e.g. Demucs)
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+    return turns
 
 
 def main() -> None:
@@ -122,6 +130,7 @@ def main() -> None:
     ap.add_argument("--min-off", type=float, default=0.5, help="fill pauses shorter than this (s)")
     ap.add_argument("--backend", default="pyannote", choices=["sherpa", "pyannote"])
     ap.add_argument("--device", help="pyannote: cuda or cpu (default: cuda if available)")
+    ap.add_argument("--batch-size", type=int, default=8, help="pyannote batch size (lower if GPU memory runs out)")
     ap.add_argument("--out", type=Path, help="RTTM path (default: results/diarization/<audio name>.rttm)")
     args = ap.parse_args()
 
