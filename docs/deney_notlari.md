@@ -210,3 +210,28 @@ Denenen yöntemler:
 - Sakin'i bulan her yöntem, bunu Üzgün'ü kaybederek yapıyor. Macro-F1 0.49'u geçen yok; aug modelde shrinkage k=10 0.51, yani sınırda.
 - **Yorum:** TurEV ile eğitilen temsil, gerçek seste düşük enerjili konuşmanın Sakin mi Üzgün mü olduğunu ayıracak bilgi içermiyor. Karar adımıyla oynamak bu bilgiyi yaratamaz. TurEV'in kendisinde de Sakin/Üzgün en çok karışan çiftti.
 - **Arousal (enerji) seviyesi ise sağlam:** 0.85. Raporda ana çıktı olarak önerilebilir.
+
+## Tur 3: LoRA ile ince ayar (Kaggle, Tesla T4)
+
+**A. Whisper-small + LoRA** (`finetune_lora.py`)
+
+- **LoRA:** r = 8, alpha = 16, dropout 0.1. 12 encoder katmanının hepsinde q_proj ve v_proj'a eklendi.
+- **Giriş ve havuzlama:** 30 sn pencere, son katman gerçek kareler üzerinden ortalandı.
+- **Optimizasyon:** AdamW, LoRA lr 2e-4, head lr 1e-3, batch 8, 6 epoch, fp16.
+- **Değerlendirme:** TurEV LOSO, en iyi epoch dönüşümlü bir eğitim konuşmacısıyla seçildi.
+
+| Sürüm | macro-F1 (katlama ort. ± std) | UAR | Donmuş Whisper@12 karşılığı |
+|---|---|---|---|
+| İnce ayarlı head (konuşmacı norm. yok) | 0.495 ± 0.116 | 0.534 | 0.572 |
+| İnce ayarlı temsil + LogReg, konuşmacı norm. | **0.689 ± 0.103** | 0.698 | 0.674 |
+| İnce ayarlı temsil + LogReg, norm. yok | 0.508 ± 0.146 | 0.542 | 0.572 |
+
+**En iyi epoch:** 1234 → 1, 1358 → 2, 1984 → 2, 6783 → 6, 7895 → 3. Çoğu katlamada 1–2. epoch.
+
+**Yorum:**
+
+1. **Konuşmacı normalizasyonlu sonuç biraz arttı** (0.674 → 0.689, +0.015). Katlamalar arası std yaklaşık 0.10 olduğu için anlamlılığı eşli bootstrap ile kontrol edilmeli.
+2. **Normalizasyonsuz sonuçlar düştü** (0.572 → 0.495 / 0.508). Gerçek kayıtlarda normalizasyonsuz (global) model kullanılabildiği için, ince ayar gerçek kullanım açısından zarar verebilir.
+3. **En iyi epoch'un erken gelmesi** az sayıda konuşmacıda hızlı ezberlemeye işaret ediyor: model eğitim konuşmacılarının seslerine uyum sağlıyor.
+
+**Sonuç:** 6 konuşmacılık veriyle ince ayar, donmuş temsile göre belirgin bir kazanç sağlamadı.
