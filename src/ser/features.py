@@ -204,6 +204,9 @@ EXTRACTORS = {
     # Whisper-small with the LoRA adapter of finetune_lora.py --mode final merged in
     "whisper_small_lora": partial(hf_layers, model_id="openai/whisper-small",
                                   adapter_dir="models/lora/turev_whisper_small_lora_r8"),
+    # English emotion model (audEERING, MSP-Podcast) after LoRA fine-tuning on Turkish
+    "w2v2_msp_dim_lora": partial(hf_layers, model_id="audeering/wav2vec2-large-robust-12-ft-emotion-msp-dim",
+                                 adapter_dir="models/lora/turev_w2v2_msp_dim_lora_r8"),
     # English models already fine-tuned for emotion (IEMOCAP / MSP-Podcast); none saw TurEV-DB
     "w2v2_superb_er": partial(hf_layers, model_id="superb/wav2vec2-base-superb-er"),
     "hubert_large_superb_er": partial(hf_layers, model_id="superb/hubert-large-superb-er"),
