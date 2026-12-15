@@ -25,6 +25,7 @@ dependencies = [
 deep = ["torch", "torchaudio", "funasr", "huggingface_hub", "transformers"]
 diar = ["sherpa-onnx"]
 pyannote = ["pyannote.audio", "demucs"]
+lora = ["peft", "transformers", "torch"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

@@ -129,6 +129,7 @@ def hf_layers(
     model_id: str = "microsoft/wavlm-base-plus",
     device: str = "cpu",
     window_sec: float | None = None,
+    adapter_dir: str | Path | None = None,
 ) -> tuple[np.ndarray, list[str]]:
     """Mean-pooled hidden states of EVERY layer of a Hugging Face speech encoder.
 
@@ -138,6 +139,8 @@ def hf_layers(
     input is padded to 30 s) are excluded from the mean. With `window_sec` the
     encoder runs on that window instead of 30 s (positional embeddings are cut),
     which is how finetune_hf.py feeds Whisper; useful to compare the two.
+    With `adapter_dir` a LoRA adapter from finetune_lora.py is merged into the model
+    first, giving the fine-tuned encoder's embeddings (needs: pip install peft).
     Requires: pip install transformers torch
     """
     import torch
@@ -146,6 +149,15 @@ def hf_layers(
     is_whisper = "whisper" in model_id.lower()
     fe = AutoFeatureExtractor.from_pretrained(model_id)
     model = AutoModel.from_pretrained(model_id)
+    if adapter_dir is not None:
+        from peft import PeftModel
+
+        adapter_dir = Path(adapter_dir)
+        if not adapter_dir.is_absolute():
+            adapter_dir = Path(__file__).resolve().parents[2] / adapter_dir
+        if not adapter_dir.exists():
+            raise SystemExit(f"LoRA adapter yok: {adapter_dir} (önce finetune_lora.py --mode final)")
+        model = PeftModel.from_pretrained(model, str(adapter_dir)).merge_and_unload()
     encoder = model.get_encoder() if is_whisper else model
     max_frames = None
     if is_whisper and window_sec:
@@ -189,6 +201,9 @@ EXTRACTORS = {
     "whisper_medium": partial(hf_layers, model_id="openai/whisper-medium"),
     # Whisper on a 2.5 s window, as in fine-tuning (diagnostic for the shortened input)
     "whisper_small_short": partial(hf_layers, model_id="openai/whisper-small", window_sec=2.5),
+    # Whisper-small with the LoRA adapter of finetune_lora.py --mode final merged in
+    "whisper_small_lora": partial(hf_layers, model_id="openai/whisper-small",
+                                  adapter_dir="models/lora/turev_whisper_small_lora_r8"),
     # English models already fine-tuned for emotion (IEMOCAP / MSP-Podcast); none saw TurEV-DB
     "w2v2_superb_er": partial(hf_layers, model_id="superb/wav2vec2-base-superb-er"),
     "hubert_large_superb_er": partial(hf_layers, model_id="superb/hubert-large-superb-er"),
