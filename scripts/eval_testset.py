@@ -46,6 +46,7 @@ from train_eval import speaker_normalize  # noqa: E402
 from ser.audio import load_audio  # noqa: E402
 
 NONE = "Yok"  # prediction of a row that no piece covers
+HIGH = ("Angry", "Happy")
 
 
 def load_clips(set_dir: Path) -> list[dict]:
@@ -130,8 +131,14 @@ def main() -> None:
         rec = recall_score(y_true, yp, labels=classes, average=None, zero_division=0)
         per_clip = {f"acc_{c['name']}": float((y_true[rows["clip"] == c["name"]] == yp[rows["clip"] == c["name"]]).mean())
                     for c in clips}
+        # Arousal: Angry/Happy = high, Calm/Sad = low (a missing prediction counts as wrong)
+        hi_t = np.isin(y_true, HIGH)
+        hi_p = np.where(yp == NONE, ~hi_t, np.isin(yp, HIGH))
+        aro_ok = hi_t == hi_p
+        aro_uar = np.mean([aro_ok[hi_t == v].mean() for v in (True, False) if (hi_t == v).any()])
         results.append({**name, "accuracy": float((y_true == yp).mean()),
                         "macro_f1": float(f1_score(y_true, yp, labels=classes, average="macro")),
+                        "arousal_acc": float(aro_ok.mean()), "arousal_uar": float(aro_uar),
                         "kapsam": float((yp != NONE).mean()),
                         **{f"recall_{EN2TR[k]}": float(r) for k, r in zip(classes, rec)}, **per_clip})
 
