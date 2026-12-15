@@ -180,3 +180,33 @@ Tablo özettir; ComParE'nin diğer satırları 0.24–0.73 doğruluk ve 0.31–0
 | etiket | 0.73 | 0.79 |
 
 **Yorum:** Aug model kısa parçalarda (diarization ve etiket kesimleri) daha iyi, pencerede daha kötü. Bu set Sakin içermediği için ana hedefi ölçemiyor. Karar, halit1'in eklendiği yeni dev setinde verilecek.
+
+**Yeni dev seti (tartisma1 + uzgun1 + halit1; 60 satır: 20 Kızgın, 11 Sakin, 29 Üzgün):**
+
+| Model / ayar (müziksiz ses) | Doğruluk | Macro-F1 | Arousal doğr. | Sakin recall |
+|---|---|---|---|---|
+| Eski Whisper, pencere, global | **0.65** | **0.49** | **0.85** | 0.00 |
+| Aug Whisper, pencere, global | 0.58 | 0.43 | 0.83 | 0.00 |
+| Eski Whisper, diarization, global | 0.57 | 0.43 | 0.70 | 0.00 |
+| "hep Üzgün" referansı | 0.48 | 0.22 | 0.67 | 0.00 |
+
+**Sonuç: augmentation işe yaramadı.** Hiçbir global Whisper ayarı tek bir Sakin tahmini yapmıyor.
+
+**Karar adımı denemeleri (offline, kayıtlı parça özellikleriyle, dev setinde):**
+
+Denenen yöntemler:
+
+- Konuşmacı normalizasyonu (pencereye konuşmacı RTTM'den atandı).
+- Yumuşatılmış normalizasyon (shrinkage): kişi istatistikleri k = 10, 30, 100 sözde-örnekle TurEV ortalamasına çekildi.
+- Hiyerarşik karar: enerji seviyesi global modelden, Sakin/Üzgün ayrımı konuşmacı normalizasyonlu modelden.
+
+| Yöntem (eski Whisper, pencere) | Doğruluk | Macro-F1 | Arousal | Kızgın / Sakin / Üzgün recall |
+|---|---|---|---|---|
+| global | 0.65 | 0.49 | 0.85 | 0.65 / 0.00 / 0.90 |
+| konuşmacı norm. | 0.43 | 0.46 | 0.77 | 0.60 / 0.45 / 0.31 |
+| shrinkage k=10 | 0.50 | 0.49 | 0.80 | 0.75 / 0.27 / 0.41 |
+| hiyerarşik | 0.50 | 0.49 | 0.85 | 0.75 / 0.36 / 0.38 |
+
+- Sakin'i bulan her yöntem, bunu Üzgün'ü kaybederek yapıyor. Macro-F1 0.49'u geçen yok; aug modelde shrinkage k=10 0.51, yani sınırda.
+- **Yorum:** TurEV ile eğitilen temsil, gerçek seste düşük enerjili konuşmanın Sakin mi Üzgün mü olduğunu ayıracak bilgi içermiyor. Karar adımıyla oynamak bu bilgiyi yaratamaz. TurEV'in kendisinde de Sakin/Üzgün en çok karışan çiftti.
+- **Arousal (enerji) seviyesi ise sağlam:** 0.85. Raporda ana çıktı olarak önerilebilir.
