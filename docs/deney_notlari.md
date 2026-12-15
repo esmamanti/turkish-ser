@@ -160,3 +160,23 @@ Tablo özettir; ComParE'nin diğer satırları 0.24–0.73 doğruluk ve 0.31–0
 
    Hipotezi destekliyor: normalizasyon ancak kişinin referansı nötr ya da karışık konuşma içerdiğinde işe yarar.
 4. **Arousal analizi testten sonra yapıldı** (post-hoc). Tahminleri sabit bir kuralla iki gruba toplamak bir ayar değil, ama "arousal raporlayalım" kararı yeni bir test klibiyle doğrulanmalı.
+
+## Tur 2: Alan uyarlaması (augmentation) — dev değerlendirmesi
+
+- **halit1 dev setine taşındı.** Test sonucu yukarıda kayıtlı; bundan sonra karar verirken kullanılıyor, artık test sayılmaz. Yeni test için taze klipler gerekecek.
+- **Gerekçe:** tartisma1 ve uzgun1'de hiç Sakin örnek yok. Testte çöken sınıf Sakin olduğu için, bu klipleri kullanarak düzeltmeye çalıştığımız hatayı göremiyorduk.
+
+**Augmented model** (`augment_turev.py --per-class 40 --demucs`):
+
+- **Eğitim verisi:** Orijinal 1.735 klibe yaklaşık 880 yeni örnek eklendi. Yeni örnekler aynı kişi ve duygudan kelimelerin birleştirilmesiyle yaklaşık 2 sn uzunlukta; temiz bırakıldı ya da gürültü, oda yankısı veya TV sıkıştırması uygulandı; hepsi Demucs'tan geçirildi.
+- **Model:** Whisper@12 + LogReg, aynı ayarlar.
+
+**Eski dev seti (tartisma1 + uzgun1) sonucu, macro-F1 (müziksiz ses, global model):**
+
+| Kesim | Eski model | Aug model |
+|---|---|---|
+| pencere | 0.85 | 0.77 (Kızgın recall'u 0.88'den 0.62'ye düştü) |
+| diarization | 0.69 | 0.75 |
+| etiket | 0.73 | 0.79 |
+
+**Yorum:** Aug model kısa parçalarda (diarization ve etiket kesimleri) daha iyi, pencerede daha kötü. Bu set Sakin içermediği için ana hedefi ölçemiyor. Karar, halit1'in eklendiği yeni dev setinde verilecek.
