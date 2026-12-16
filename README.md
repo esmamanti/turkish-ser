@@ -1,14 +1,227 @@
-# turkish-ser
+# turkish-ser: Türkçe konuşmadan duygu tanıma
 
-Türkçe konuşmadan duygu tanıma. Üç yaklaşım aynı konuşmacıdan bağımsız test düzeninde karşılaştırılır:
+Türkçe konuşma kayıtlarından duygu (Kızgın, Sakin, Mutlu, Üzgün) tahmini.
+Üç yaklaşım aynı konuşmacıdan bağımsız test düzeninde karşılaştırıldı ve
+en iyi model gerçek, müzikli dizi sahnelerinde ayrıca test edildi.
 
-| Yaklaşım | Özellik | Model |
+| Yaklaşım | Örnek yöntem | TurEV-DB macro-F1 |
 | --- | --- | --- |
-| Klasik | eGeMAPS (88 özellik) | SVM |
-| Derin öğrenme | Log-mel spektrogram | CNN-BiLSTM |
-| Ön eğitimli temsil | emotion2vec | Lojistik regresyon |
+| Klasik akustik özellikler | eGeMAPS + SVM | 0.46 |
+| Sıfırdan derin öğrenme | Log-mel + CNN-BiLSTM | 0.34 |
+| Ön eğitimli model | Whisper-small (12. katman) + LogReg | **0.67** |
+| Ön eğitimli + LoRA ince ayarı | Whisper-small + LoRA | 0.69 |
 
-Taban çizgisi: çoğunluk sınıfı tahmini.
+Rastgele tahmin (çoğunluk sınıfı): 0.10. Tüm sonuçlar konuşmacı
+normalizasyonlu, leave-one-speaker-out.
+
+## Veri
+
+### TurEV-DB (eğitim ve ana değerlendirme)
+
+[TurEV-DB](https://github.com/Xeonen/TurEV-DB) (Canpolat, Ormanoğlu, Zeyrek, SLTU 2020)
+
+| | |
+| --- | --- |
+| Kayıt | 1.735 tek kelimelik kayıt (ortalama ~1 sn) |
+| Konuşmacı | 6 oyuncu |
+| Kelime | 82 |
+| Duygular | Angry, Calm, Happy, Sad |
+| Format | 44.1 kHz mono → 16 kHz'e çevrildi |
+| Lisans | CC BY-NC-ND 4.0 (ses dosyaları repoda yok) |
+
+Veri setini incelerken bulunan sorunlar ve alınan önlemler:
+
+- **Konuşmacı 1157'de yalnızca Angry ve Sad var.** Bu konuşmacı yalnızca eğitimde
+  kullanılır. Test edilseydi iki duygu hiç olmadığı için macro-F1 anlamsız çıkar ve
+  bu katlama diğerleriyle karşılaştırılamazdı. Kayıtları eğitim için yine de değerli
+  olduğundan veri setinden çıkarılmadı.
+- **Konuşmacı 7895'te yalnızca 29 Happy kayıt var.** Sınıflar dengesiz olduğu için
+  ana ölçüt doğruluk (accuracy) yerine her sınıfa eşit ağırlık veren macro-F1 ve UAR
+  seçildi; sınıflandırıcılarda sınıf ağırlıkları dengelendi.
+- **Aynı konuşmacının duygu oturumları arasında 20 dB'yi aşan kayıt seviyesi farkı var.**
+  Model duygu yerine "kayıt ne kadar yüksek" bilgisini öğrenebilir (kısayol). Bu ölçüldü:
+  eGeMAPS ile arousal tahmini 0.84'ten seviye normalizasyonu sonrası 0.71'e düştü,
+  yani başarının bir kısmı kayıt seviyesinden geliyordu. Gerçek kayıtlarda mikrofon
+  seviyesi her seferinde farklı olacağından tüm deneylerde kayıtlar aynı seviyeye
+  (−25 dBFS) getirildi.
+
+### Gerçek kayıt klipleri (test)
+
+TurEV-DB'deki skorların gerçek konuşmaya taşınıp taşınmadığını görmek için YouTube'daki
+Türkçe dizi sahnelerinden müzikli, iki konuşmacılı klipler alındı ve dinlenerek etiketlendi.
+Telif nedeniyle ses dosyaları repoda değildir.
+
+| Klip | Süre | İçerik | Puanlanan satır |
+| --- | --- | --- | --- |
+| tartisma1 | 37 sn | Kadın ve erkek tartışıyor | 12 (8 Kızgın, 4 Üzgün) |
+| uzgun1 | 62 sn | Aynı iki kişi, üzgün sahne | 25 (Üzgün) |
+| halit1 | 44 sn | Sakin başlayıp kızgına dönen konuşma | 23 (12 Kızgın, 11 Sakin) |
+
+## Değerlendirme
+
+### TurEV-DB: leave-one-speaker-out (LOSO)
+
+Her katlamada bir konuşmacı testte, geri kalanlar eğitimde; model test
+konuşmacısının sesini hiç görmez. Test konuşmacıları: 1234, 1358, 1984, 6783, 7895
+(1157 yalnızca eğitimde), yani 5 katlama. Rastgele bölme yapılsaydı aynı kişinin
+kayıtları hem eğitimde hem testte olur, model duyguyu değil kişinin sesini tanıyarak
+yüksek skor alırdı. LOSO, modelin daha önce duymadığı birinde nasıl çalışacağını ölçer.
+
+- Model ayarları (C, gamma, k vb.) yalnızca eğitim konuşmacılarıyla, konuşmacıya göre
+  gruplanmış iç doğrulamayla (GroupKFold) seçildi; test konuşmacısı seçime karışmadı.
+- **Ölçütler:** macro-F1 (ana ölçüt) ve UAR. İkisi de her duyguya eşit ağırlık verir,
+  bu yüzden kalabalık sınıf skoru şişiremez. Ayrıca sınıf bazında recall ve
+  karışıklık matrisi raporlandı.
+- **Güvenilirlik:** konuşmacılar arası ortalama ± standart sapma ve %95 bootstrap
+  güven aralığı. İki model arasındaki farkın şans olup olmadığı eşli bootstrap ile
+  test edildi.
+- **Referans:** her kayda en sık sınıfı söyleyen model (macro-F1 0.10).
+
+### Gerçek kayıtlar: dev / test ayrımı
+
+Aynı kliplerde hem yöntem seçip hem sonuç raporlamak skoru şişirir (seçilen yöntem
+o kliplere uymuş olur). Bu yüzden klipler ikiye ayrıldı:
+
+- **Dev seti:** yöntem denemeleri ve seçimler burada yapılır.
+- **Test seti:** seçim dondurulduktan sonra **bir kez** çalıştırılır; raporlanan
+  sonuç budur.
+
+Etiketler modelin tahminleri görülmeden, yalnızca dinlenerek yapıldı. Her etiketli
+zaman aralığı, onunla örtüşen 2 sn'lik pencerelerin süre ağırlıklı ortalamasıyla
+tahmin edildi; hiçbir pencerenin kapsamadığı satır yanlış sayıldı. Referans olarak
+"hep en sık sınıfı söyle" kuralı kullanıldı; bir yöntemin işe yaradığını söylemek
+için bunu geçmesi gerekir.
+
+Çalışma iki turda yürüdü:
+
+1. **Birinci tur:** dev seti tartisma1 + uzgun1, test seti halit1. Dev setinde seçilen
+   yöntem testte bir kez çalıştırıldı.
+2. **İkinci tur:** dev setinde hiç Sakin örnek olmadığı, testte ise asıl hatanın Sakin
+   sınıfında çıktığı görüldü. Sonuçları zaten görülmüş olan halit1 bu nedenle dev
+   setine taşındı. Böylece dev seti üç klip ve 60 satır oldu (20 Kızgın, 11 Sakin,
+   29 Üzgün). Bu turdaki denemeler (augmentation, normalizasyon varyantları) bu dev
+   setinde değerlendirildi. halit1 artık test sayılmadığından, ikinci turun
+   sonuçlarını tarafsız ölçmek için yeni, hiç kullanılmamış test klipleri gerekir.
+
+## Gerçek kayıt akışı
+
+TurEV-DB'de eğitilen model, YouTube'daki müzikli ve iki konuşmacılı dizi sahnelerinde
+aşağıdaki adımlarla çalıştırıldı. Son hâli tek komuttur: `scripts/analyze.py`.
+
+### 1. Kesit indirme
+`yt-dlp` ile videonun yalnızca istenen zaman aralığı WAV olarak indirildi; ses
+TurEV-DB ile aynı formata (16 kHz mono) çevrildi.
+
+### 2. Konuşmacı ayrımı (diarization)
+"Kim ne zaman konuştu" sorusunu cevaplar. İki yöntem karşılaştırıldı (tartisma1,
+etiketli tek-konuşmacılı sürenin doğru kişiye verilen payı):
+
+| Yöntem | İçerik | Ham ses | Müziksiz ses |
+| --- | --- | --- | --- |
+| **pyannote community-1** | segmentasyon + konuşmacı embedding + VBx kümeleme | **%93** | %83 |
+| sherpa-onnx | pyannote segmentation-3.0 + ERes2Net embedding + hızlı kümeleme | %83 | %83 |
+
+Konuşmacı sayısı (2) verildi; verilmediğinde pyannote müzikli seste iki kişiyi tek
+kişi saydı. 6 GB GPU'da bellek taşmasın diye pyannote'un batch boyutu 8'e indirildi.
+
+### 3. Müzik ayırma
+Demucs (htdemucs) sesi kaynaklarına ayırır; yalnızca konuşma ("vocals") kanalı
+alınır. Çıktı orijinal sesle aynı uzunluktadır, böylece diarization zamanları
+geçerli kalır. Müzik ayırma duygu tahminine yaradı (doğruluk 0.58 → 0.67),
+konuşmacı ayrımına yaramadı (%93 → %83). Bu yüzden **diarization ham seste, duygu
+tahmini müziksiz seste** yapılır.
+
+### 4. Parçalara bölme
+Üç yöntem karşılaştırıldı:
+
+- **Sabit pencere:** 2 sn pencere, 1 sn kaydırma, konuşmacı ayrımı kullanılmaz.
+- **Diarization sıraları:** en fazla 3 sn'lik parçalar; iki kişinin aynı anda
+  konuştuğu kısımlar atlanır.
+- **Etiket sınırları:** yalnızca karşılaştırma için (gerçek sistemde bu bilgi yoktur).
+
+Her parçada sessizlik kontrolü yapılır; sessiz ya da çok kısa (< 0.15 sn konuşma)
+parçalar atlanır.
+
+### 5. Duygu modeli
+- **Ana model:** Whisper-small 12. katman + lojistik regresyon, TurEV-DB'nin tamamıyla eğitildi.
+- **Karşılaştırma:** el yapımı özellik modeli (ComParE + genişletilmiş MFCC + lojistik regresyon).
+
+### 6. Normalizasyon seçenekleri
+- **Global:** konuşmacı normalizasyonu yok.
+- **Diarization konuşmacılarıyla:** her konuşmacı kendi parçalarıyla z-skora çevrilir.
+- **Gerçek konuşmacılarla (oracle):** aynısı, etiketlerdeki gerçek konuşmacılarla.
+
+### 7. Puanlama
+Etiketli her zaman aralığı, onunla örtüşen parçaların süre ağırlıklı ortalama
+olasılığıyla tahmin edilir. Doğruluk, macro-F1, sınıf bazında recall ve enerji
+seviyesi (arousal: Kızgın/Mutlu = yüksek, Sakin/Üzgün = düşük) doğruluğu
+hesaplanır (`scripts/eval_testset.py`).
+
+### 8. Etiketleme
+`scripts/make_labels.py` diarization'dan bir taslak etiket dosyası ve her konuşma
+sırası için ayrı bir WAV üretir; duygu tahmini yapmaz. Etiketler bu parçalar
+dinlenerek, model tahminleri görülmeden girildi.
+
+### 9. İkinci turda denenenler (dev setinde)
+- **Augmentation:** TurEV-DB'den aynı kişi ve duygudaki kelimeler birleştirilerek
+  ~2 sn'lik örnekler üretildi; gürültü, oda yankısı ve TV tipi ses sıkıştırması
+  eklendi, hepsi Demucs'tan geçirildi.
+- **Yumuşatılmış konuşmacı normalizasyonu (shrinkage):** kişinin istatistikleri
+  eğitim verisinin ortalamasına doğru çekildi.
+- **Hiyerarşik karar:** enerji seviyesi global modelden, Sakin/Üzgün ayrımı konuşmacı
+  normalizasyonlu modelden alındı.
+
+### Sonuçlar
+
+**Birinci tur, dev seti** (tartisma1 + uzgun1; 37 satır: 8 Kızgın, 29 Üzgün):
+
+| Model | Ses | Parçalama | Normalizasyon | Doğruluk | Macro-F1 |
+| --- | --- | --- | --- | --- | --- |
+| Whisper@12 | müziksiz | pencere | global | **0.89** | **0.85** |
+| Whisper@12 | ham | pencere | global | 0.86 | 0.82 |
+| Whisper@12 | ham | etiket | global | 0.76 | 0.75 |
+| Whisper@12 | müziksiz | etiket | global | 0.73 | 0.73 |
+| Whisper@12 | ham | diarization | global | 0.73 | 0.70 |
+| Whisper@12 | müziksiz | diarization | global | 0.70 | 0.69 |
+| Whisper@12 | müziksiz | etiket | oracle | 0.24 | 0.29 |
+| Whisper@12 | müziksiz | diarization | diarization konuşmacıları | 0.19 | 0.18 |
+| ComParE + MFCC | ham | pencere | global | 0.78 | 0.44 |
+| *hep "Üzgün"* | – | – | – | 0.78 | 0.44 |
+
+Seçilen yöntem: **Whisper@12 + müziksiz ses + 2 sn pencere + global model.**
+
+**Birinci tur, test seti** (halit1; 23 satır: 12 Kızgın, 11 Sakin), seçilen yöntem bir kez:
+
+| Ölçüt | Seçilen yöntem | *hep "Kızgın"* |
+| --- | --- | --- |
+| 4 sınıf doğruluk | 0.26 | 0.52 |
+| 4 sınıf macro-F1 | 0.33 | 0.34 |
+| Sakin recall | 0.00 | – |
+| Arousal doğruluk | **0.78** | – |
+| Arousal UAR | **0.79** | – |
+
+Dev setinde 0.85 olan macro-F1 testte 0.33'e düştü: model sakin konuşmanın hiçbirine
+"Sakin" demedi, hepsini "Üzgün" sandı. Enerji seviyesi (arousal) ise tutarlı kaldı.
+Bu klipte konuşmacı normalizasyonlu varyantlar 4 sınıfta daha iyiydi (macro-F1
+0.49–0.65), çünkü iki kişinin de hem sakin hem kızgın konuşması vardı.
+
+**İkinci tur, dev seti** (tartisma1 + uzgun1 + halit1; 60 satır: 20 Kızgın, 11 Sakin, 29 Üzgün):
+
+| Model (müziksiz, pencere, global) | Doğruluk | Macro-F1 | Arousal doğruluk | Sakin recall |
+| --- | --- | --- | --- | --- |
+| Whisper@12 | **0.65** | **0.49** | **0.85** | 0.00 |
+| Whisper@12, augmentation ile eğitilmiş | 0.58 | 0.43 | 0.83 | 0.00 |
+| *hep "Üzgün"* | 0.48 | 0.22 | 0.67 | 0.00 |
+
+| Karar yöntemi (Whisper@12, pencere) | Doğruluk | Macro-F1 | Arousal | Kızgın / Sakin / Üzgün recall |
+| --- | --- | --- | --- | --- |
+| Global | 0.65 | 0.49 | 0.85 | 0.65 / 0.00 / 0.90 |
+| Konuşmacı normalizasyonu | 0.43 | 0.46 | 0.77 | 0.60 / 0.45 / 0.31 |
+| Shrinkage (k = 10) | 0.50 | 0.49 | 0.80 | 0.75 / 0.27 / 0.41 |
+| Hiyerarşik | 0.50 | 0.49 | 0.85 | 0.75 / 0.36 / 0.38 |
+
+Augmentation işe yaramadı. Sakin'i bulan her karar yöntemi bunu Üzgün'ü kaybederek
+yaptı; hiçbiri global modeli anlamlı biçimde geçemedi.
 
 ## Proje yapısı
 
@@ -121,15 +334,6 @@ data/manifests/turev.csv               # path, speaker, label, word, duration
 data/manifests/splits/turev_loso.json  # 5 fold
 ```
 
-## Gerçek kayıt analizi
-
-Çok konuşmacılı, müzikli bir kayıt için tek komut: konuşmacı ayrımı (ham ses, pyannote) →
-müzik ayırma (Demucs) → konuşmacı sırası başına duygu tahmini:
-
-```
-python scripts/analyze.py kayit.wav --num-speakers 2 --device cuda
-```
-
 ## Tahmin (demo)
 
 Son modeli tüm konuşmacılarla bir kez eğitip yeni WAV dosyalarında duygu tahmini alır:
@@ -148,14 +352,3 @@ normalizasyonlu modeli açar; verilmezse daha az isabetli global model kullanıl
 Sessiz veya çok kısa dosyalara tahmin yapılmaz. Modeller TurEV-DB'deki tek kelimelik
 oyunculu kayıtlarla eğitildiği için doğal, uzun konuşmada sonuçlar yalnızca fikir verir.
 
-## Veri
-
-[TurEV-DB](https://github.com/Xeonen/TurEV-DB) (Canpolat, Ormanoğlu, Zeyrek, SLTU 2020): 1.735 tek kelimelik kayıt, 6 konuşmacı, 4 duygu (Angry, Calm, Happy, Sad). Lisans CC BY-NC-ND 4.0, bu yüzden ses dosyaları repoda yoktur.
-
-- Konuşmacı 1157'de yalnızca Angry ve Sad var → yalnızca eğitimde kullanılır.
-- Konuşmacı 7895'te yalnızca 29 Happy kayıt var.
-- Aynı konuşmacının duyguları arasında 20 dB'yi aşan kayıt seviyesi farkları var → seviye normalizasyonlu ve normalizasyonsuz deneyler karşılaştırılır.
-
-## Değerlendirme
-
-Leave-one-speaker-out, test konuşmacıları 1234, 1358, 1984, 6783, 7895. Metrikler: Macro-F1, UAR, sınıf bazında recall, konuşmacı başına sonuç, ortalama ± standart sapma.
