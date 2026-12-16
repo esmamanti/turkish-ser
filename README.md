@@ -47,8 +47,8 @@ mikrofon seviyesi her seferinde farklı olacağından tüm kayıtlar aynı seviy
 
 ### Konuşmacı normalizasyonu
 
-Sesin bir özelliği (perde, ses yüksekliği) tek başına değil, o kişinin kendi normaline
-göre anlam kazanır. Normal perdesi 220 Hz olan biri için 180 Hz düşüktür (sakin/üzgün
+Sesin bir özelliği (F0, ses yüksekliği) tek başına değil, o kişinin kendi normaline
+göre anlam kazanır. Normal F0'ı 220 Hz olan biri için 180 Hz düşüktür (sakin/üzgün
 işareti), 120 Hz olan biri için çok yüksektir (heyecan işareti). Bu yüzden her özellik
 kişinin kendi kayıtlarıyla z-skora çevrilir:
 
@@ -89,7 +89,7 @@ saniyesi). Ancak referans tek bir duyguya yığılırsa normalizasyon zarar vere
 
 ### Klasik yaklaşım
 
-Ses 10 ms'lik karelere bölünür; her karede perde, ses yüksekliği, ses kalitesi
+Ses 10 ms'lik karelere bölünür; her karede F0, ses yüksekliği, ses kalitesi
 (jitter, shimmer, HNR) ve spektral ölçümler alınır, kayıt boyunca istatistikleri
 çıkarılır. eGeMAPS bu amaçla önerilmiş standart 88 özelliklik settir (Eyben vd. 2016).
 SVM, lojistik regresyon, kNN, Random Forest ve GMM denendi (0.31–0.42). Özellik
@@ -100,13 +100,13 @@ seçimi, gradient boosting ve model birleştirme ek kazanç sağlamadı.
 Duyguların ses izi (konuşmacı içi z-skoru, 0 = kişinin ortalaması):
 
 - **Kızgın:** gergin ve parlak ses (alfa oranı ↑, Hammarberg ↓, spektral akı ↑), düşük HNR (pürüzlü ses).
-- **Mutlu:** yüksek perde, ses yüksekliği çok dalgalı.
+- **Mutlu:** yüksek F0, ses yüksekliği çok dalgalı.
 - **Üzgün:** monoton ses yüksekliği, nefesli ve yumuşak ses (HNR ↑, Hammarberg ↑).
 - **Sakin:** çoğu özellik kişinin ortalamasına yakın; Üzgün'den ayıran net bir iz yok.
 
 ![Özellik grubu önemi](docs/img/group_importance.png)
 
-En önemli gruplar ses yüksekliği dinamiği ve perde; bunlar enerji seviyesini (arousal)
+En önemli gruplar ses yüksekliği dinamiği ve F0; bunlar enerji seviyesini (arousal)
 iyi ayırıyor. Olumlu/olumsuz ayrımına (valence) hiçbir grup belirgin katkı yapmıyor.
 
 ### Sıfırdan derin öğrenme

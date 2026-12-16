@@ -37,7 +37,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 # eGeMAPS feature groups (regular expressions on openSMILE names)
 GROUPS = {
-    "Perde (F0)": r"^F0semitone",
+    "F0": r"^F0semitone",
     "Ses yüksekliği": r"^loudness_|^equivalentSoundLevel",
     "Ses kalitesi": r"^jitter|^shimmer|^HNR|^logRelF0-H1",
     "Formantlar": r"^F[123](frequency|bandwidth|amplitude)",
@@ -48,9 +48,9 @@ GROUPS = {
 
 # Interpretable single features for the profile plot
 PROFILE = {
-    "F0semitoneFrom27.5Hz_sma3nz_amean": "Perde ortalaması",
-    "F0semitoneFrom27.5Hz_sma3nz_pctlrange0-2": "Perde aralığı",
-    "F0semitoneFrom27.5Hz_sma3nz_stddevNorm": "Perde değişkenliği",
+    "F0semitoneFrom27.5Hz_sma3nz_amean": "F0 ortalaması",
+    "F0semitoneFrom27.5Hz_sma3nz_pctlrange0-2": "F0 aralığı",
+    "F0semitoneFrom27.5Hz_sma3nz_stddevNorm": "F0 değişkenliği",
     "loudness_sma3_stddevNorm": "Ses yüksekliği değişkenliği",
     "loudness_sma3_meanRisingSlope": "Ses yüksekliği yükselme hızı",
     "jitterLocal_sma3nz_amean": "Jitter",
