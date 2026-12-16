@@ -215,11 +215,10 @@ Hocanın sorusu: İngilizce eğitilmiş bir model Türkçe veriyle ince ayarlana
 | --- | --- | --- | --- |
 | wav2vec2-base-superb-er (İngilizce duygu, IEMOCAP) | 0.19 | 0.55 (4. katman) | – |
 | HuBERT-large-superb-er (İngilizce duygu, IEMOCAP) | 0.26 | 0.56 (12. katman) | – |
-| audEERING wav2vec2-large-robust (İngilizce duygu, MSP-Podcast) | – | 0.62 (6. katman) | LoRA: *sürüyor* |
 | Whisper-small (çok dilli, Türkçe görmüş, duygu eğitimi yok) | – | **0.67** | LoRA: 0.69 |
 
 - **Zero-shot:** İngilizce modelin kendi etiketleri Türkçede neredeyse işe yaramıyor (0.19–0.26).
-- **Donmuş + LogReg:** Modelin iç temsili üzerine sınıflandırıcı eğitmek büyük fark yaratıyor (0.55–0.62).
+- **Donmuş + LogReg:** Modelin iç temsili üzerine sınıflandırıcı eğitmek büyük fark yaratıyor (0.55–0.56).
 - **Türkçe görmek, İngilizce duygu eğitiminden daha önemli:** Duygu için hiç eğitilmemiş
   ama Türkçe görmüş Whisper, İngilizce duygu modellerini geçiyor.
 
