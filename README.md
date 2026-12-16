@@ -95,14 +95,18 @@ Ses 10 ms'lik karelere bölünür; her karede F0, ses yüksekliği, ses kalitesi
 SVM, lojistik regresyon, kNN, Random Forest ve GMM denendi (0.31–0.42). Özellik
 seçimi, gradient boosting ve model birleştirme ek kazanç sağlamadı.
 
-![eGeMAPS duygu profili](docs/img/egemaps_profile.png)
+Duyguların ses izi (kişinin kendi normaline göre):
 
-Duyguların ses izi (konuşmacı içi z-skoru, 0 = kişinin ortalaması):
+| | F0 (ses inceliği) | Ses dalgalanması | Ses netliği (HNR) | Gerginlik / parlaklık | Kısaca |
+| --- | --- | --- | --- | --- | --- |
+| **Kızgın** | ↓ | – | ↓↓ | ↑↑ | Gergin, sert, pürüzlü ses |
+| **Mutlu** | ↑↑ | ↑↑ | ↑ | – | Yüksek, canlı, iniş çıkışlı ses |
+| **Üzgün** | ↑ | ↓↓ | ↑ | ↓ | Düz, yumuşak, nefesli ses |
+| **Sakin** | ↓ | – | – | ↓ | Kişinin normaline en yakın, hafif yumuşak |
 
-- **Kızgın:** gergin ve parlak ses (alfa oranı ↑, Hammarberg ↓, spektral akı ↑), düşük HNR (pürüzlü ses).
-- **Mutlu:** yüksek F0, ses yüksekliği çok dalgalı.
-- **Üzgün:** monoton ses yüksekliği, nefesli ve yumuşak ses (HNR ↑, Hammarberg ↑).
-- **Sakin:** çoğu özellik kişinin ortalamasına yakın; Üzgün'den ayıran net bir iz yok.
+↑↑ / ↓↓ = belirgin artış / azalış, ↑ / ↓ = hafif, – = değişmiyor. Sakin ve Üzgün'ün
+izleri birbirine yakın (ikisi de yumuşak ve düşük enerjili); modellerin en çok bu
+ikisini karıştırması bundan.
 
 ![Özellik grubu önemi](docs/img/group_importance.png)
 
