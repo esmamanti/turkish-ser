@@ -6,13 +6,13 @@ en iyi model gerçek, müzikli dizi sahnelerinde ayrıca test edildi.
 
 | Yaklaşım | Örnek yöntem | TurEV-DB macro-F1 |
 | --- | --- | --- |
-| Klasik akustik özellikler | eGeMAPS + SVM | 0.46 |
+| Klasik akustik özellikler | eGeMAPS + SVM | 0.42 |
 | Sıfırdan derin öğrenme | Log-mel + CNN-BiLSTM | 0.34 |
 | Ön eğitimli model | Whisper-small (12. katman) + LogReg | **0.67** |
 | Ön eğitimli + LoRA ince ayarı | Whisper-small + LoRA | 0.69 |
 
-Rastgele tahmin (çoğunluk sınıfı): 0.10. Tüm sonuçlar konuşmacı
-normalizasyonlu, leave-one-speaker-out.
+Referans (her kayda en sık sınıfı söylemek): 0.10. Tüm sonuçlar leave-one-speaker-out,
+ses seviyesi ve konuşmacı normalizasyonlu.
 
 ## Veri
 
@@ -102,6 +102,142 @@ için bunu geçmesi gerekir.
    29 Üzgün). Bu turdaki denemeler (augmentation, normalizasyon varyantları) bu dev
    setinde değerlendirildi. halit1 artık test sayılmadığından, ikinci turun
    sonuçlarını tarafsız ölçmek için yeni, hiç kullanılmamış test klipleri gerekir.
+
+## Yöntemler ve sonuçlar (TurEV-DB)
+
+Tüm sonuçlar leave-one-speaker-out, ses seviyesi ve konuşmacı normalizasyonlu, macro-F1
+(5 test konuşmacısının ortalaması ± standart sapma; köşeli parantez %95 bootstrap güven aralığı).
+
+### 1. Ana karşılaştırma
+
+| Yaklaşım | Özellik | Model | Macro-F1 |
+| --- | --- | --- | --- |
+| Referans | – | En sık sınıf | 0.10 |
+| Klasik | eGeMAPS (88) | SVM | 0.42 ± 0.12 [0.40, 0.44] |
+| Klasik | ComParE (6.373) + genişletilmiş MFCC | Lojistik regresyon | 0.48 ± 0.09 [0.47, 0.51] |
+| Sıfırdan derin öğrenme | Log-mel spektrogram | CNN-BiLSTM (5 tohum, mixup) | 0.34 ± 0.17 |
+| Sıfırdan derin öğrenme | eGeMAPS zaman serisi | BiGRU | 0.31 ± 0.14 |
+| Ön eğitimli model | emotion2vec | Lojistik regresyon | 0.52 ± 0.05 [0.51, 0.55] |
+| Ön eğitimli model | WavLM-base-plus, 6. katman | Lojistik regresyon | 0.61 |
+| Ön eğitimli model | **Whisper-small, 12. katman** | Lojistik regresyon | **0.67 ± 0.09 [0.66, 0.70]** |
+| Ön eğitimli + ince ayar | Whisper-small + LoRA | Lojistik regresyon | 0.69 ± 0.10 |
+
+- Klasik yöntemin tavanı ~0.48. Özellik seçimi, gradient boosting ve model birleştirme
+  ek kazanç sağlamadı; 6 konuşmacılık veride basit doğrusal model daha iyi genelliyor.
+- Sıfırdan eğitilen ağlar en kötü sonucu verdi: veri bu modelleri eğitmeye yetmiyor.
+- Türkçe görmüş ön eğitimli model (Whisper) en iyisi.
+- emotion2vec+ (0.75) **geçersiz sayıldı**: ön eğitim verisinde TurEV-DB de var.
+
+### 2. Konuşmacı normalizasyonunun etkisi
+
+Sesin bir özelliği (perde, ses yüksekliği) tek başına değil, o kişinin kendi normaline
+göre anlam kazanır. Normal perdesi 220 Hz olan biri için 180 Hz düşüktür (sakin/üzgün
+işareti), 120 Hz olan biri için çok yüksektir (heyecan işareti). Bu yüzden her özellik
+kişinin kendi kayıtlarıyla z-skora çevrilir: (değer − kişinin ortalaması) ÷ kişinin
+standart sapması.
+
+| | eGeMAPS + SVM | Whisper@12 + LogReg |
+| --- | --- | --- |
+| Konuşmacı normalizasyonu yok | 0.27 | 0.57 |
+| Konuşmacı normalizasyonu var | **0.42** | **0.67** |
+
+Kişinin "normali" kaç kayıttan hesaplanmalı (emotion2vec, rastgele seçilen referans kayıtlar):
+
+| Referans | Macro-F1 |
+| --- | --- |
+| Normalizasyon yok | 0.41 |
+| 5 kayıt (~5 sn) | 0.46–0.48 |
+| 20 kayıt (~20 sn) | 0.49–0.51 |
+| Tüm kayıtlar (üst sınır) | 0.52 |
+
+Kazancın çoğu için yaklaşık 20 saniyelik konuşma yeterli (ör. bir çağrının ilk 20–30
+saniyesi). Referans tek bir duyguya yığılırsa kazanç azalır (Whisper: 0.67 → 0.61);
+gerçek kayıtlarda bu etki çok daha belirgin (bkz. Gerçek kayıt akışı).
+
+### 3. Duyguların ses izi (eGeMAPS)
+
+![eGeMAPS duygu profili](docs/img/egemaps_profile.png)
+
+Değerler konuşmacı içi z-skoru (0 = kişinin ortalaması).
+
+- **Kızgın:** gergin ve parlak ses (alfa oranı ↑, Hammarberg ↓, spektral akı ↑), düşük HNR (pürüzlü ses).
+- **Mutlu:** yüksek perde, ses yüksekliği çok dalgalı.
+- **Üzgün:** monoton ses yüksekliği, nefesli ve yumuşak ses (HNR ↑, Hammarberg ↑).
+- **Sakin:** çoğu özellik kişinin ortalamasına yakın; Üzgün'den ayıran net bir iz yok.
+
+![Özellik grubu önemi](docs/img/group_importance.png)
+
+En önemli gruplar ses yüksekliği dinamiği ve perde; bunlar enerji seviyesini (arousal)
+iyi ayırıyor. Olumlu/olumsuz ayrımına (valence) hiçbir grup belirgin katkı yapmıyor.
+
+### 4. Hangi duygular karışıyor (Whisper@12)
+
+Satır: gerçek duygu, sütun: tahmin (satır yüzdesi).
+
+| | Kızgın | Sakin | Mutlu | Üzgün |
+| --- | --- | --- | --- | --- |
+| **Kızgın** | **84** | 9 | 4 | 3 |
+| **Sakin** | 11 | **47** | 7 | 35 |
+| **Mutlu** | 9 | 7 | **79** | 5 |
+| **Üzgün** | 4 | 29 | 3 | **63** |
+
+Asıl hata Sakin ↔ Üzgün karışıklığı: ikisi de düşük enerjili, farkları valence'ta.
+Bu karışıklık gerçek kayıtlarda daha da büyüdü.
+
+### 5. Katman taraması (Whisper-small)
+
+![Whisper katman taraması](docs/img/whisper_layers.png)
+
+Her katmanın çıktısı üzerine ayrı bir lojistik regresyon eğitildi. Duygu bilgisi derin
+katmanlara doğru artıyor ve 7. katmandan sonra yaklaşık 0.67'de sabitleniyor; en iyi
+12. katman. WavLM'de en iyi katman 6.
+
+### 6. Sağlamlık testleri
+
+| Test | eGeMAPS + SVM | Whisper@12 |
+| --- | --- | --- |
+| Normal | 0.42 | 0.67 |
+| Hiç görmediği kelimeler (test kelimeleri eğitimde yok) | 0.42 | 0.63 |
+| Telefon kanalı (8 kHz, 300–3400 Hz, μ-law; eğitim temiz + telefon) | 0.41 | 0.61 |
+| Referans yalnızca 20 kayıt, tek duyguya yığılı | – | 0.61 |
+| Arousal UAR (Kızgın/Mutlu ↔ Sakin/Üzgün) | 0.69 | **0.88** |
+| Valence UAR (Mutlu/Sakin ↔ Kızgın/Üzgün) | 0.57 | 0.73 |
+
+- Model kelimeleri ezberlemiyor: görülmemiş kelimelerde düşüş küçük.
+- Telefon kanalında, eğitime telefon sesi de eklenince kayıp ~6 puanda kalıyor.
+- Enerji seviyesi (arousal) olumlu/olumsuz ayrımından (valence) belirgin şekilde kolay.
+
+### 7. İngilizce modeller ve ince ayar
+
+Hocanın sorusu: İngilizce eğitilmiş bir model Türkçe veriyle ince ayarlanabilir mi?
+
+| Model | Zero-shot | Donmuş + LogReg | İnce ayar |
+| --- | --- | --- | --- |
+| wav2vec2-base-superb-er (İngilizce duygu, IEMOCAP) | 0.19 | 0.55 (4. katman) | – |
+| HuBERT-large-superb-er (İngilizce duygu, IEMOCAP) | 0.26 | 0.56 (12. katman) | – |
+| audEERING wav2vec2-large-robust (İngilizce duygu, MSP-Podcast) | – | 0.62 (6. katman) | LoRA: *sürüyor* |
+| Whisper-small (çok dilli, Türkçe görmüş, duygu eğitimi yok) | – | **0.67** | LoRA: 0.69 |
+
+- **Zero-shot:** İngilizce modelin kendi etiketleri Türkçede neredeyse işe yaramıyor (0.19–0.26).
+- **Donmuş + LogReg:** Modelin iç temsili üzerine sınıflandırıcı eğitmek büyük fark yaratıyor (0.55–0.62).
+- **Türkçe görmek, İngilizce duygu eğitiminden daha önemli:** Duygu için hiç eğitilmemiş
+  ama Türkçe görmüş Whisper, İngilizce duygu modellerini geçiyor.
+
+**Whisper ince ayar denemeleri:**
+
+| Yöntem | Ayar | Macro-F1 |
+| --- | --- | --- |
+| Donmuş (referans) | – | 0.67 |
+| Üst katmanları açarak | üst 2 katman, pencere 2.5 sn | 0.55 |
+| LoRA, konuşmacı normalizasyonlu | r = 8, 12 katmanın q/v projeksiyonları, 30 sn pencere, 6 epoch | **0.69** |
+| LoRA, normalizasyonsuz | aynı | 0.51 (donmuş: 0.57) |
+
+- Whisper'ın girişini 2.5 saniyeye kısaltmak temsili bozdu; LoRA'da orijinal 30 sn korundu.
+- LoRA konuşmacı normalizasyonlu sonucu biraz artırdı (+0.015, katmanlar arası std ~0.10),
+  normalizasyonsuz sonucu düşürdü. En iyi epoch çoğunlukla 1–2: model eğitim
+  konuşmacılarına hızla uyum sağlıyor.
+- Sonuç: ince ayar teknik olarak yapılabiliyor, ama 6 konuşmacılık veriyle donmuş
+  modele göre anlamlı bir kazanç sağlamıyor; asıl darboğaz veri miktarı.
 
 ## Gerçek kayıt akışı
 
