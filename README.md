@@ -108,12 +108,16 @@ konuşmacı normalizasyonlu):
 | Ön eğitimli | WavLM-base-plus (6. katman) | Lojistik regresyon | 0.61 |
 | Ön eğitimli | Whisper-small (12. katman) | Lojistik regresyon | **0.67 ± 0.09** |
 | Ön eğitimli | eGeMAPS + Whisper (birleştirme) | Lojistik regresyon | 0.66 ± 0.11 |
-| ~~Ön eğitimli~~ | ~~emotion2vec+ large~~ | ~~Lojistik regresyon~~ | ~~0.75~~ (geçersiz, aşağıya bkz.) |
+| ~~Ön eğitimli~~ | ~~emotion2vec+ large~~ | ~~Lojistik regresyon~~ | ~~0.75~~ (geçersiz) |
 
 - Klasik yöntemde sınıflandırıcı seçimi az fark yaratıyor (GMM hariç 0.40–0.42);
   belirleyici olan özellik seti.
 - eGeMAPS'i emotion2vec ile birleştirmek az da olsa kazanç sağladı (0.52 → 0.55),
   Whisper ile birleştirmek sağlamadı: Whisper'ın temsili bu bilgiyi zaten içeriyor.
+- **emotion2vec+ (0.75, geçersiz):** duygu etiketli EmoBox koleksiyonuyla ince ayarlanmış;
+  bu koleksiyonda TurEV-DB de var, yani test konuşmacılarını etiketleriyle önceden görmüş.
+- **emotion2vec (0.52):** etiketsiz duygu verisiyle önceden eğitilmiş; TurEV-DB'yi görmemiş,
+  temiz model.
 
 ### Klasik yaklaşım
 
@@ -178,13 +182,7 @@ Whisper'da duygu bilgisi derin katmanlara doğru artıyor, 7. katmandan sonra ~0
 sabitleniyor; en iyisi 12. katman.
 
 Türkçe görmüş Whisper, duygu için eğitilmiş İngilizce modelleri de geçti (0.55–0.56).
-**emotion2vec ile emotion2vec+ farkı:** emotion2vec (0.52), etiketsiz duygu verisiyle
-önceden eğitilmiş temiz bir modeldir; TurEV-DB'yi görmemiştir. Onun ince ayarlı sürümü
-emotion2vec+ ise 0.75 aldı, ancak duygu etiketli eğitim verisinin (EmoBox) içinde TurEV-DB
-de bulunduğu için test konuşmacılarını etiketleriyle birlikte önceden görmüştür; bu sonuç
-**geçersiz sayıldı**. Temiz emotion2vec'in Whisper'ın gerisinde kalmasının nedeni, ağırlıkla
-İngilizce ve Çince veriyle (~262 saat) eğitilmiş olması; Whisper Türkçe dahil 60'tan fazla
-dilde ~680.000 saatlik veriyle eğitilmiştir.
+
 
 Whisper'da hangi duygular karışıyor (satır: gerçek, sütun: tahmin, %):
 
