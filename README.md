@@ -142,6 +142,17 @@ ikisini karıştırması bundan.
 
 ![Özellik grubu önemi](docs/img/group_importance.png)
 
+Grafik, modelin karar verirken hangi ses özelliklerine güvendiğini gösterir. Bir özellik
+grubunun değerleri test kayıtları arasında rastgele karıştırılır ve skordaki düşüşe bakılır:
+skor çok düşüyorsa model o gruba çok güveniyordur.
+
+- **Mavi çubuk:** o grup karıştırılınca macro-F1'deki ortalama düşüş (5 test konuşmacısının
+  ortalaması). Çubuk ne kadar uzunsa grup o kadar önemli.
+- **Siyah çizgi:** düşüşün konuşmacıdan konuşmacıya ne kadar değiştiği (standart sapma).
+  Uzun çizgi, grubun bazı kişilerde çok bazılarında az önemli olduğunu gösterir.
+- Sıfırın solundaki (negatif) değerler, karıştırınca skorun değişmediğini, yani o grubun
+  bilgi taşımadığını gösterir; aradaki küçük fark rastlantısaldır.
+
 En önemli gruplar ses yüksekliği dinamiği ve F0; bunlar enerji seviyesini (arousal)
 iyi ayırıyor. Olumlu/olumsuz ayrımına (valence) hiçbir grup belirgin katkı yapmıyor.
 
