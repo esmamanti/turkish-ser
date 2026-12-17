@@ -84,7 +84,7 @@ saniyesi). Ancak referans tek bir duyguya yığılırsa normalizasyon zarar vere
 | **Sıfırdan derin öğrenme** | Log-mel spektrogram | CNN-BiLSTM | 0.34 ± 0.17 |
 | | eGeMAPS zaman serisi | BiGRU | 0.31 ± 0.14 |
 | **Ön eğitimli model** | emotion2vec | Lojistik regresyon | 0.52 ± 0.05 |
-| | WavLM-base-plus (6. katman) | Lojistik regresyon | 0.61 |
+| | WavLM-base-plus (6. katman) | Lojistik regresyon | 0.61 ± 0.04 |
 | | **Whisper-small (12. katman)** | Lojistik regresyon | **0.67 ± 0.09** |
 
 Denenen tüm modellerin ayrıntılı karşılaştırması (aynı LOSO düzeni, ses seviyesi ve
@@ -105,7 +105,7 @@ konuşmacı normalizasyonlu):
 | Sıfırdan derin öğrenme | eGeMAPS zaman serisi | 1D-CNN (5 tohum) | 0.30 ± 0.14 |
 | Ön eğitimli | emotion2vec | Lojistik regresyon | 0.52 ± 0.05 |
 | Ön eğitimli | eGeMAPS + emotion2vec (birleştirme) | Lojistik regresyon | 0.55 ± 0.06 |
-| Ön eğitimli | WavLM-base-plus (6. katman) | Lojistik regresyon | 0.61 |
+| Ön eğitimli | WavLM-base-plus (6. katman) | Lojistik regresyon | 0.61 ± 0.04 |
 | Ön eğitimli | Whisper-small (12. katman) | Lojistik regresyon | **0.67 ± 0.09** |
 | Ön eğitimli | eGeMAPS + Whisper (birleştirme) | Lojistik regresyon | 0.66 ± 0.11 |
 | ~~Ön eğitimli~~ | ~~emotion2vec+ large~~ | ~~Lojistik regresyon~~ | ~~0.75~~ (geçersiz) |
@@ -192,6 +192,12 @@ Duygu bilgisi her katmanda aynı yoğunlukta olmadığı için her katman ayrı 
 Whisper'da duygu bilgisi derin katmanlara doğru artıyor, 7. katmandan sonra ~0.67'de
 sabitleniyor; en iyisi 12. katman.
 
+![WavLM katman taraması](docs/img/wavlm_layers.png)
+
+WavLM'de ise duygu bilgisi 6. katmanda zirve yapıyor (0.61), sonra düşüyor (12. katman 0.52):
+üst katmanlar modelin kendi eğitim görevine özelleşip duygu bilgisini kaybediyor. Grafiklerde
+nokta 5 test konuşmacısının ortalaması, dikey çizgi konuşmacılar arası standart sapma.
+
 Türkçe görmüş Whisper, duygu için eğitilmiş İngilizce modelleri de geçti (0.55–0.56).
 
 
@@ -261,3 +267,5 @@ bulamadı; skoru "hep Üzgün" referansıyla birebir aynı çıktı (doğruluk 0
 **Sonuç:** TurEV-DB ile eğitilen model gerçek seste enerji seviyesini güvenilir biçimde
 ayırıyor, ama dört duyguyu, özellikle Sakin/Üzgün'ü ayıramıyor. Asıl darboğaz eğitim
 verisi: 6 oyuncunun tek kelimelik stüdyo kayıtları.
+
+Tüm özet tablolar ve grafikler: [`docs/results/`](docs/results/).
