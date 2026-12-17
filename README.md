@@ -148,10 +148,33 @@ verdi (0.30–0.34): 6 konuşmacılık veri, bu modelleri sıfırdan eğitmeye y
 
 ### Ön eğitimli model
 
-Büyük ses verisiyle önceden eğitilmiş modellerin iç temsili çıkarıldı ve üzerine
-lojistik regresyon eğitildi. Her katman ayrı denendi; Whisper'da en iyisi 12. katman.
+Büyük ses verisiyle önceden eğitilmiş modellerin kendisi eğitilmedi (donmuş kaldı);
+yalnızca iç temsillerinin üzerine bir sınıflandırıcı eğitildi:
+
+1. Kayıt 16 kHz'e çevrilip ses seviyesi eşitlenir.
+2. Kayıt modelden geçirilir; her katmanın çıktısının gerçek ses kısmı üzerinden ortalaması
+   alınır (Whisper 30 sn giriş beklediği için kayıt sıfırla doldurulur, dolgu ortalamaya
+   katılmaz). Sonuç: her kayıt için katman başına 768 sayılık bir vektör.
+3. Vektörler konuşmacı normalizasyonuyla z-skora çevrilir.
+4. Üzerine lojistik regresyon eğitilir (sınıf ağırlıkları dengeli, ayarlar iç çapraz
+   doğrulamayla seçildi).
+
+Whisper bir konuşma tanıma modelidir, kendisi duygu tahmini yapmaz. Ancak konuşmayı doğru
+yazıya çevirmek için tonlama, vurgu ve ses tınısı bilgisini de işler; duygu tahmini bu
+temsilin üzerine TurEV-DB ile eğitilen sınıflandırıcıdan gelir.
+
+**Neden bu yöntem ve neden Whisper:** Büyük ses modellerinin iç temsili üzerine basit bir
+sınıflandırıcı eğitmek, alanın güncel standart yöntemidir (emotion2vec makalesi de böyle
+değerlendirir). Türkçe az kaynaklı bir dil olduğundan, Türkçe de görmüş çok dilli bir
+modelin daha iyi olacağı düşünüldü; Whisper 60'tan fazla dille eğitilmiştir. Whisper'ın
+encoder'ı duygu tanımada (ör. Farsça) kullanılmış ve gürültüye dayanıklılığıyla bilinir.
+
+Duygu bilgisi her katmanda aynı yoğunlukta olmadığı için her katman ayrı denendi:
 
 ![Whisper katman taraması](docs/img/whisper_layers.png)
+
+Whisper'da duygu bilgisi derin katmanlara doğru artıyor, 7. katmandan sonra ~0.67'de
+sabitleniyor; en iyisi 12. katman.
 
 Türkçe görmüş Whisper, duygu için eğitilmiş İngilizce modelleri de geçti (0.55–0.56).
 emotion2vec+ (0.75) **geçersiz sayıldı**: ön eğitim verisinde TurEV-DB de var.
