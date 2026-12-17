@@ -225,8 +225,10 @@ Aynı kliplerde hem seçip hem raporlamak skoru şişirirdi.
 | **Whisper, müziksiz ses, 2 sn pencere** | **0.89** | **0.85** |
 | Whisper, müziksiz ses, diarization sıraları | 0.70 | 0.69 |
 | Whisper, konuşmacı normalizasyonlu | 0.19–0.24 | 0.18–0.29 |
-| El yapımı özellikler (ComParE + MFCC) | 0.78 | 0.44 |
 | *hep "Üzgün"* | 0.78 | 0.44 |
+
+Klasik yöntem (ComParE + MFCC) gerçek seste her parçaya "Üzgün" dedi ve hiç Kızgın
+bulamadı; skoru "hep Üzgün" referansıyla birebir aynı çıktı (doğruluk 0.78, macro-F1 0.44).
 
 **Test sonucu** (halit1, seçilen yöntem bir kez):
 
@@ -244,7 +246,6 @@ Aynı kliplerde hem seçip hem raporlamak skoru şişirirdi.
 - Konuşmacı normalizasyonu, kişi kayıtta hep aynı duygudaysa çöktü (kızgınlık "normal"
   sayılıyor); halit1'de iki kişinin de hem sakin hem kızgın konuşması olduğundan
   orada işe yaradı (macro-F1 0.49–0.65).
-- El yapımı özellik modeli gerçek seste hiç Kızgın bulamadı.
 
 **Sonuç:** TurEV-DB ile eğitilen model gerçek seste enerji seviyesini güvenilir biçimde
 ayırıyor, ama dört duyguyu, özellikle Sakin/Üzgün'ü ayıramıyor. Asıl darboğaz eğitim
