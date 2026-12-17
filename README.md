@@ -87,6 +87,33 @@ saniyesi). Ancak referans tek bir duyguya yığılırsa normalizasyon zarar vere
 | | WavLM-base-plus (6. katman) | Lojistik regresyon | 0.61 |
 | | **Whisper-small (12. katman)** | Lojistik regresyon | **0.67 ± 0.09** |
 
+Denenen tüm modellerin ayrıntılı karşılaştırması (aynı LOSO düzeni, ses seviyesi ve
+konuşmacı normalizasyonlu):
+
+| Yaklaşım | Özellik | Sınıflandırıcı / model | Macro-F1 |
+| --- | --- | --- | --- |
+| Klasik | eGeMAPS | SVM | 0.42 ± 0.12 |
+| Klasik | eGeMAPS | Lojistik regresyon | 0.41 ± 0.13 |
+| Klasik | eGeMAPS | kNN | 0.41 ± 0.10 |
+| Klasik | eGeMAPS | Random Forest | 0.40 ± 0.10 |
+| Klasik | eGeMAPS | GMM | 0.31 ± 0.06 |
+| Klasik | MFCC istatistikleri | SVM | 0.41 ± 0.08 |
+| Klasik | ComParE + genişletilmiş MFCC | Lojistik regresyon | 0.48 ± 0.09 |
+| Sıfırdan derin öğrenme | Log-mel spektrogram | CNN-BiLSTM | 0.31 ± 0.13 |
+| Sıfırdan derin öğrenme | Log-mel spektrogram | CNN-BiLSTM (5 tohum + mixup) | 0.34 ± 0.17 |
+| Sıfırdan derin öğrenme | eGeMAPS zaman serisi | BiGRU (5 tohum) | 0.31 ± 0.14 |
+| Sıfırdan derin öğrenme | eGeMAPS zaman serisi | 1D-CNN (5 tohum) | 0.30 ± 0.14 |
+| Ön eğitimli | emotion2vec | Lojistik regresyon | 0.52 ± 0.05 |
+| Ön eğitimli | eGeMAPS + emotion2vec (birleştirme) | Lojistik regresyon | 0.55 ± 0.06 |
+| Ön eğitimli | WavLM-base-plus (6. katman) | Lojistik regresyon | 0.61 |
+| Ön eğitimli | Whisper-small (12. katman) | Lojistik regresyon | **0.67 ± 0.09** |
+| Ön eğitimli | eGeMAPS + Whisper (birleştirme) | Lojistik regresyon | 0.66 ± 0.11 |
+
+- Klasik yöntemde sınıflandırıcı seçimi az fark yaratıyor (GMM hariç 0.40–0.42);
+  belirleyici olan özellik seti.
+- eGeMAPS'i emotion2vec ile birleştirmek az da olsa kazanç sağladı (0.52 → 0.55),
+  Whisper ile birleştirmek sağlamadı: Whisper'ın temsili bu bilgiyi zaten içeriyor.
+
 ### Klasik yaklaşım
 
 Ses 10 ms'lik karelere bölünür; her karede F0, ses yüksekliği, ses kalitesi
