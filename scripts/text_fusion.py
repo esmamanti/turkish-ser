@@ -53,7 +53,7 @@ EPS = 1e-4
 
 # ---------- 1. ASR ----------
 
-def transcribe(clip: dict, asr_model: str, device: str, force: bool) -> list[dict]:
+def transcribe(clip: dict, asr_model: str, device: str, force: bool, batch: int = 1) -> list[dict]:
     """Word list [{"w", "s", "e"}] of the clip's vocals, cached next to the analysis files."""
     cache = clip["rttm"].parent / "transkript.json"
     if cache.exists() and not force:
@@ -66,7 +66,7 @@ def transcribe(clip: dict, asr_model: str, device: str, force: bool) -> list[dic
     asr = pipeline("automatic-speech-recognition", model=asr_model, device=device,
                    torch_dtype=torch.float16 if device.startswith("cuda") else torch.float32)
     y = load_audio(clip["audio"]["muziksiz"], sr=16000)
-    out = asr({"raw": y, "sampling_rate": 16000}, chunk_length_s=30, batch_size=8, return_timestamps="word",
+    out = asr({"raw": y, "sampling_rate": 16000}, chunk_length_s=30, batch_size=batch, return_timestamps="word",
               generate_kwargs={"language": "turkish", "task": "transcribe"})
     words = [{"w": c["text"].strip(), "s": float(c["timestamp"][0]),
               "e": float(c["timestamp"][1] if c["timestamp"][1] is not None else c["timestamp"][0] + 0.3)}
@@ -74,6 +74,9 @@ def transcribe(clip: dict, asr_model: str, device: str, force: bool) -> list[dic
     cache.write_text(json.dumps({"model": asr_model, "text": out["text"], "words": words},
                                 ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"  {clip['name']}: {len(words)} kelime -> {cache}")
+    del asr
+    if device.startswith("cuda"):
+        torch.cuda.empty_cache()
     return words
 
 
@@ -158,6 +161,7 @@ def main() -> None:
     ap.add_argument("--min-words", type=int, default=2, help="rows with fewer words keep the audio decision")
     ap.add_argument("--mode", nargs="*", default=["valence", "tremo", "both"])
     ap.add_argument("--alpha", type=float, nargs="*", default=[0, 0.25, 0.5, 1, 2, 4])
+    ap.add_argument("--asr-batch", type=int, default=1, help="30 s chunks per ASR step; 1 fits a 6 GB GPU")
     ap.add_argument("--device", default="cpu")
     ap.add_argument("--force-asr", action="store_true", help="transcribe again even if cached")
     args = ap.parse_args()
@@ -179,7 +183,7 @@ def main() -> None:
     P_audio = np.where(covered[:, None], R / np.maximum(R.sum(1, keepdims=True), 1e-9), 0.25)
 
     print("== ASR")
-    words = {c["name"]: transcribe(c, args.asr_model, args.device, args.force_asr) for c in clips}
+    words = {c["name"]: transcribe(c, args.asr_model, args.device, args.force_asr, args.asr_batch) for c in clips}
     texts = row_texts(rows, words, args.context)
     n_words = np.array([len(t.split()) for t in texts])
     has_text = (n_words >= args.min_words).astype(float)
