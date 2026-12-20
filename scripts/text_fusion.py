@@ -17,8 +17,8 @@ Steps
        tremo      T = [Anger+Disgust, mean, Happy+Surprise, Sadness+Fear]  (no neutral class -> Calm gets the mean)
        both       valence * tremo
        gated      the text only splits the low-arousal share (Calm + Sad) between Calm and Sad:
-                  sad = Sadness + Fear, calm = the rest; Angry and Happy stay as the audio said,
-                  so arousal never changes
+                  sad = Sadness + Fear, calm = the rest; the Angry and Happy scores stay as the audio
+                  said (the final argmax can still move between high and low arousal)
   4. Fusion (product of experts): log P = log P_audio + alpha * log T.
      alpha = 0 is the audio model alone. Rows with fewer than --min-words words keep alpha = 0.
 
