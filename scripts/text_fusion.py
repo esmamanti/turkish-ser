@@ -16,6 +16,9 @@ Steps
        valence    T = [neg, pos, pos, neg]       text decides only valence, audio keeps arousal
        tremo      T = [Anger+Disgust, mean, Happy+Surprise, Sadness+Fear]  (no neutral class -> Calm gets the mean)
        both       valence * tremo
+       gated      the text only splits the low-arousal share (Calm + Sad) between Calm and Sad:
+                  sad = Sadness + Fear, calm = the rest; Angry and Happy stay as the audio said,
+                  so arousal never changes
   4. Fusion (product of experts): log P = log P_audio + alpha * log T.
      alpha = 0 is the audio model alone. Rows with fewer than --min-words words keep alpha = 0.
 
@@ -133,6 +136,17 @@ def to_four(sent: pd.DataFrame, tremo: pd.DataFrame, mode: str) -> np.ndarray:
 
 # ---------- 4. Fusion and scoring ----------
 
+def fuse_gated(P_audio: np.ndarray, tremo: pd.DataFrame, alpha: float, has_text: np.ndarray) -> np.ndarray:
+    sad = (tremo["Sadness"] + tremo["Fear"]).to_numpy().clip(EPS, 1 - EPS)
+    w_sad = P_audio[:, 3] * sad ** (alpha * has_text)
+    w_calm = P_audio[:, 1] * (1 - sad) ** (alpha * has_text)
+    low = P_audio[:, 1] + P_audio[:, 3]
+    P = P_audio.copy()
+    P[:, 3] = low * w_sad / np.maximum(w_sad + w_calm, 1e-12)
+    P[:, 1] = low - P[:, 3]
+    return P.argmax(1)
+
+
 def fuse(P_audio: np.ndarray, T: np.ndarray, alpha: float, has_text: np.ndarray) -> np.ndarray:
     logp = np.log(P_audio + EPS) + alpha * has_text[:, None] * np.log(T + EPS)
     return logp.argmax(1)
@@ -159,7 +173,7 @@ def main() -> None:
                     help="ASR model; openai/whisper-small if the GPU is small")
     ap.add_argument("--context", type=float, default=3.0, help="seconds of text taken around each row")
     ap.add_argument("--min-words", type=int, default=2, help="rows with fewer words keep the audio decision")
-    ap.add_argument("--mode", nargs="*", default=["valence", "tremo", "both"])
+    ap.add_argument("--mode", nargs="*", default=["valence", "tremo", "both", "gated"])
     ap.add_argument("--alpha", type=float, nargs="*", default=[0, 0.25, 0.5, 1, 2, 4])
     ap.add_argument("--asr-batch", type=int, default=1, help="30 s chunks per ASR step; 1 fits a 6 GB GPU")
     ap.add_argument("--device", default="cpu")
@@ -198,14 +212,16 @@ def main() -> None:
     rows_out = rows[["clip", "baslangic", "bitis", "konusmaci"]].assign(
         gercek=rows.emotion.map(EN2TR), metin=texts, kelime=n_words,
         metin_pozitif=sent["positive"].round(2).to_numpy(),
+        **{f"tremo_{k}": tremo[k].round(2).to_numpy() for k in tremo.columns},
         **{f"ses_{EN2TR[k]}": P_audio[:, i].round(2) for i, k in enumerate(CLASSES)})
 
     results = []
     clip_col = rows["clip"].to_numpy()
     for mode in args.mode:
-        T = to_four(sent, tremo, mode)
+        T = None if mode == "gated" else to_four(sent, tremo, mode)
         for alpha in args.alpha:
-            yp = np.asarray(CLASSES)[fuse(P_audio, T, alpha, has_text)]
+            idx = fuse_gated(P_audio, tremo, alpha, has_text) if mode == "gated" else fuse(P_audio, T, alpha, has_text)
+            yp = np.asarray(CLASSES)[idx]
             yp = np.where(covered, yp, "Yok")
             results.append({"mod": mode if alpha else "sadece ses", "alpha": alpha, **score(y_true, yp, clip_col)})
             rows_out[f"{mode}|{alpha:g}"] = [EN2TR.get(p, p) for p in yp]
