@@ -11,6 +11,9 @@ Corpora (both are downloaded from Hugging Face mirrors, stay in data/, never pus
     meld     MELD, English, dialogues from the TV series Friends       (GPL-3.0)
              anger -> Angry, joy -> Happy, neutral -> Calm, sadness -> Sad
              closest to our real clips (TV drama, conversation, background sound)
+    kazemo   KazEmoTTS, Kazakh (Turkic), 3 professional narrators, read studio speech (CC BY-NC 4.0)
+             huggingface.co/datasets/issai/KazEmoTTS, EmoKaz.zip (10.5 GB; only the chosen clips are unpacked)
+             angry -> Angry, happy -> Happy, neutral -> Calm, sad -> Sad   (scared, surprised dropped)
     shemo    ShEMO, Persian, 87 speakers, semi-natural radio plays        (free for academic use)
              downloaded from github.com/mansourehk/ShEMO (female.zip, male.zip)
              A -> Angry, H -> Happy, N -> Calm, S -> Sad                (F fear, W surprise dropped)
@@ -68,6 +71,62 @@ def cremad(raw: Path, repo: str) -> pd.DataFrame:
     if not rows:
         raise SystemExit(f"{raw} içinde CREMA-D adlı (1001_DFA_ANG_XX.wav) dosya bulunamadı; --repo ile başka kopya dene")
     return pd.DataFrame(rows)
+
+
+KAZEMO_MAP = {"angry": "Angry", "happy": "Happy", "neutral": "Calm", "sad": "Sad"}
+AUDIO_EXT = (".wav", ".flac", ".mp3", ".ogg")
+
+
+def kazemo(raw: Path, repo: str, per_class: int) -> pd.DataFrame:
+    """Pick clips straight from EmoKaz.zip without unpacking all 10.5 GB.
+
+    The emotion is the first of angry/happy/neutral/sad found in the file name or its folders;
+    the speaker is a narrator folder (F1, M1, M2) if there is one, otherwise the part of the
+    file name before the emotion (e.g. 399172782_angry_69890 -> 399172782).
+    """
+    import zipfile
+
+    raw.mkdir(parents=True, exist_ok=True)
+    z = raw / "EmoKaz.zip"
+    if not z.exists():
+        from huggingface_hub import hf_hub_download
+
+        try:
+            hf_hub_download(repo, "EmoKaz.zip", repo_type="dataset", local_dir=raw)
+        except Exception as e:  # gated dataset: accept the terms on the page and log in first
+            raise SystemExit(f"İndirilemedi ({type(e).__name__}). huggingface.co/datasets/{repo} sayfasında "
+                             f"erişim koşullarını kabul et, 'huggingface-cli login' ile giriş yap ve tekrar dene; "
+                             f"ya da EmoKaz.zip'i elle indirip {raw} klasörüne koy.")
+    rows = []
+    with zipfile.ZipFile(z) as f:
+        names = [n for n in f.namelist() if n.lower().endswith(AUDIO_EXT)]
+        for n in names:
+            parts = re.split(r"[/\\_\-.]", n.lower())
+            emo = next((p for p in parts if p in KAZEMO_MAP), None)
+            if emo is None:
+                continue
+            folders = n.split("/")[:-1]
+            narrator = next((d for d in folders if re.fullmatch(r"[FMfm]\d", d)), None)
+            stem = Path(n).stem
+            spk = narrator.upper() if narrator else stem.lower().split(emo)[0].strip("_-") or "unknown"
+            rows.append({"member": n, "speaker": f"kazemo_{spk}", "label": KAZEMO_MAP[emo],
+                         "word": "", "id": stem})
+        if not rows:
+            raise SystemExit(f"{z} içinde duygu adı geçen ses dosyası bulunamadı; ilk dosyalar: {names[:5]}")
+        df = pd.DataFrame(rows)
+        rng = np.random.default_rng(0)
+        keep = []
+        for lab in LABELS:
+            idx = np.flatnonzero(df.label.to_numpy() == lab)
+            keep.extend(rng.permutation(idx)[: per_class * 2])
+        df = df.iloc[sorted(keep)].reset_index(drop=True)
+        out = raw / "audio"
+        for m in tqdm(df.member, desc="zip'ten çıkarılıyor"):
+            if not (out / m).exists():
+                f.extract(m, out)
+    df["src"] = [out / m for m in df.member]
+    print(f"  konuşmacılar: {sorted(df.speaker.unique())[:10]}")
+    return df.drop(columns="member")
 
 
 def shemo(raw: Path) -> pd.DataFrame:
@@ -133,7 +192,7 @@ def meld(raw: Path, repo: str, splits: list[str]) -> pd.DataFrame:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("corpus", choices=["cremad", "meld", "shemo"])
+    ap.add_argument("corpus", choices=["cremad", "meld", "shemo", "kazemo"])
     ap.add_argument("--per-class", type=int, default=1500, help="most clips kept per emotion")
     ap.add_argument("--min-sec", type=float, default=0.6)
     ap.add_argument("--max-sec", type=float, default=12.0)
@@ -151,6 +210,8 @@ def main() -> None:
         rows = cremad(raw, args.repo or "MahiA/CREMA-D")
     elif name == "shemo":
         rows = shemo(raw)
+    elif name == "kazemo":
+        rows = kazemo(raw, args.repo or "issai/KazEmoTTS", args.per_class)
     else:
         rows = meld(raw, args.repo or "ajyy/MELD_audio", args.meld_splits)
     print("  bulunan:", rows.label.value_counts().to_dict())
