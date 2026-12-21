@@ -235,3 +235,91 @@ Denenen yöntemler:
 3. **En iyi epoch'un erken gelmesi** az sayıda konuşmacıda hızlı ezberlemeye işaret ediyor: model eğitim konuşmacılarının seslerine uyum sağlıyor.
 
 **Sonuç:** 6 konuşmacılık veriyle ince ayar, donmuş temsile göre belirgin bir kazanç sağlamadı.
+
+
+## Tur 4: Çok dilli eğitim ve metin (dev, 60 satır)
+
+Dev seti artık tartisma1 + uzgun1 + halit1: 60 satır (20 Kızgın, 11 Sakin, 29 Üzgün).
+halit1 bir kez test olarak kullanıldıktan sonra dev'e alındı, yani **şu an temiz bir test
+seti yok**; aşağıdaki seçimler yeni kliplerle doğrulanmalı.
+
+Çıkış noktası: yalnız TurEV ile eğitilen Whisper@12 + LogReg, müziksiz ses, 2 sn pencere,
+global → macro-F1 0.49, Sakin recall 0.00 (her sakin konuşmaya "Üzgün").
+
+### Metin ekleme (`scripts/text_fusion.py`)
+
+Whisper large-v3-turbo ile yazıya döküm (Demucs vokali, kelime zamanlı), satırın ±3 sn
+çevresindeki aynı konuşmacı kelimeleri, iki Türkçe BERT:
+`savasy/bert-base-turkish-sentiment-cased` (olumlu/olumsuz) ve `coltekin/berturk-tremo`
+(6 duygu, nötr yok). Birleştirme: log P_ses + α·log P_metin.
+
+| Ses modeli | Mod | α | Macro-F1 | Doğruluk |
+| --- | --- | --- | --- | --- |
+| yalnız TurEV | sadece ses | 0 | 0.49 | 0.65 |
+| yalnız TurEV | valence | 0.25 | 0.46 | 0.58 |
+| yalnız TurEV | tremo | 0.25 | 0.48 | 0.57 |
+| yalnız TurEV | gated (metin yalnız Sakin/Üzgün'ü böler) | 0.25 | 0.64 | 0.63 |
+| TurEV + MELD | sadece ses | 0 | 0.75 | 0.78 |
+| TurEV + MELD | gated | 0.25 | 0.66 | 0.67 |
+
+- Yazıya döküm iyiydi (tek bariz hata, sessizlikte uydurulan "izlediğiniz için teşekkür
+  ederim"). Sorun metin modellerinde: özlem/sevgi cümlelerini olumlu okuyorlar
+  ("Bir telefon, küçücük bir umut" → %99 olumlu), uzgun1'de doğruluk 1.00 → 0.28.
+- Gated modun yalnız-TurEV modeline kazancı kontrol edildi: metne bakmadan sabit
+  Sakin kaydırması en iyi 0.55, metinler satırlar arasında karıştırılınca ortalama 0.53
+  (1000 denemenin %1'i 0.63'e ulaştı). Yani metin biraz bilgi taşıyor, ama kazancın çoğu
+  ses modelinin "hep Üzgün" eğilimini düzeltmekten geliyordu.
+- MELD'li ses modeli bu eğilimi zaten düzelttiği için metin artık yalnızca gürültü ekliyor.
+  **Sonuç: bırakıldı.** Diyalog bağlamını anlayan bir LLM ile yeniden denenebilir.
+
+### Ek eğitim verisi (`scripts/prepare_extra.py`, `scripts/train_multicorpus.py`)
+
+Her duygudan en fazla 1.500 klip; nötr → Sakin varsayımı. Hiperparametre C, konuşmacıya
+göre GroupKFold ile seçildi; sınıflar dengeli ağırlıklı.
+
+| Ek veri | İçerik | Kullanılan |
+| --- | --- | --- |
+| MELD (GPL-3.0) | Friends dizisi diyalogları, İngilizce | 4.965 klip, 197 konuşmacı (1.198 Kızgın, 1.500 Sakin, 1.500 Mutlu, 767 Üzgün) |
+| CREMA-D (ODbL) | 91 oyuncu, 12 cümle, İngilizce | Kızgın/Mutlu/Nötr/Üzgün |
+
+**Gerçek klipler (dev, global, 2 sn pencere):**
+
+| Model | Ses | Macro-F1 | Doğruluk | Arousal | Kızgın / Sakin / Üzgün recall | halit1 / tartisma1 / uzgun1 |
+| --- | --- | --- | --- | --- | --- | --- |
+| yalnız TurEV | müziksiz | 0.49 | 0.65 | 0.85 | 0.65 / 0.00 / 0.90 | 0.26 / 0.67 / 1.00 |
+| **TurEV + MELD** | **müziksiz** | **0.75** | **0.78** | 0.85 | 0.95 / 0.45 / 0.79 | 0.70 / 0.67 / 0.92 |
+| TurEV + MELD | ham | 0.81 | 0.82 | 0.88 | 0.90 / 0.73 / 0.79 | 0.78 / 0.67 / 0.92 |
+| TurEV + MELD + CREMA-D | müziksiz | 0.72 | 0.73 | 0.83 | 0.85 / 0.45 / 0.76 | 0.70 / 0.50 / 0.88 |
+| TurEV + MELD + CREMA-D | ham | 0.67 | 0.70 | 0.80 | 0.60 / 0.64 / 0.79 | 0.52 / 0.58 / 0.92 |
+| emotion2vec+ large, zero-shot | müziksiz | 0.47 | 0.38 | 0.65 | 0.35 / 0.55 / 0.34 | 0.39 / 0.33 / 0.40 |
+| emotion2vec+ large, zero-shot | ham | 0.53 | 0.45 | 0.68 | 0.35 / 0.55 / 0.48 | 0.35 / 0.42 / 0.56 |
+| *hep "Üzgün"* | – | 0.22 | 0.48 | 0.67 | – | – |
+
+- Karşılaştırma için asıl ayar müziksiz ses (önceden seçilmişti): 0.49 → 0.75.
+  Ham sesteki 0.81, aynı 60 satırda en iyiyi seçmek olduğu için iyimser.
+- Diarization ve etiket sıraları yine 2 sn pencerenin gerisinde; konuşmacı
+  normalizasyonlu satırlar (rttm, oracle) tüm modellerde 0.24–0.33.
+- emotion2vec+ TurEV'i eğitimde görmüş olsa da bu klipleri görmedi; zero-shot testi geçerli.
+
+**TurEV LOSO** (5 test konuşmacısı, Whisper@12, konuşmacı normalizasyonsuz):
+
+| Test konuşmacısı | yalnız TurEV | TurEV + MELD |
+| --- | --- | --- |
+| 1234 | 0.481 | 0.476 |
+| 1358 | 0.621 | 0.565 |
+| 1984 | 0.658 | 0.577 |
+| 6783 | 0.461 | 0.407 |
+| 7895 | 0.493 | 0.440 |
+| **Ortalama** | **0.543 ± 0.081** | **0.493 ± 0.068** |
+
+MELD TurEV'deki skoru düşürüyor, gerçek kliplerde ise belirgin şekilde artırıyor.
+Model stüdyo okumasına özgü ipuçlarından gerçek konuşmaya kaydı; hedef gerçek konuşma
+olduğu için **TurEV + MELD seçildi**.
+
+### Sonraki adımlar
+
+- Yeni, hiç bakılmamış test klipleri (özellikle sakin ve mutlu sahneler).
+- Daha fazla doğal veri: ShEMO (Farsça radyo tiyatrosu), URDU (talk show),
+  MSP-Podcast (akademik lisans), TurES / TURK-SER (e-posta ile istendi).
+- Türkçe dizi/podcast sesini emotion2vec+ ve bir LLM'in uyuştuğu parçalarla otomatik
+  etiketleyip eğitime eklemek.

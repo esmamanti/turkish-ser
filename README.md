@@ -268,4 +268,33 @@ bulamadı; skoru "hep Üzgün" referansıyla birebir aynı çıktı (doğruluk 0
 ayırıyor, ama dört duyguyu, özellikle Sakin/Üzgün'ü ayıramıyor. Asıl darboğaz eğitim
 verisi: 6 oyuncunun tek kelimelik stüdyo kayıtları.
 
+## 5. Geliştirme: gerçek kayıtlarda daha iyi sonuç
+
+Test sonucu sorunun veride olduğunu gösterdi. Başka dillerdeki çalışmalar da aynı yönü
+gösteriyor: enerji seviyesi (arousal) diller arasında az veriyle aktarılıyor, olumlu/olumsuz
+(valence) ayrımı ise çok daha fazla veri istiyor. Bu yüzden önce **eğitim verisi** büyütüldü.
+
+Bu turda halit1 de dev setine alındı (3 klip, 60 satır: 20 Kızgın, 11 Sakin, 29 Üzgün).
+Aşağıdaki sonuçların hepsi dev setinde; yeni test klipleriyle doğrulanması gerekiyor.
+
+| Deneme (müziksiz ses, 2 sn pencere) | Macro-F1 | Doğruluk | Sakin recall |
+| --- | --- | --- | --- |
+| Önceki model (yalnız TurEV) | 0.49 | 0.65 | 0.00 |
+| **TurEV + MELD** (Friends dizisi diyalogları) | **0.75** | **0.78** | **0.45** |
+| TurEV + MELD + CREMA-D (İngilizce, oyunculu) | 0.72 | 0.73 | 0.45 |
+| TurEV + MELD, metin modeliyle birleştirme | 0.66 | 0.67 | – |
+| emotion2vec+ large, eğitimsiz (zero-shot) | 0.47 | 0.38 | 0.55 |
+
+- **MELD işe yaradı, CREMA-D yaramadı.** Fark veri miktarında değil türünde: gerçek
+  kayıtlara benzeyen dizi diyaloğu yardım etti, stüdyo okuması etmedi.
+- **Metin (Whisper yazıya döküm + Türkçe BERT) işe yaramadı.** Hazır Türkçe metin
+  modelleri yorum ve tweet verisiyle eğitilmiş; "küçücük bir umut" gibi özlem cümlelerini
+  olumlu okuyor.
+- **Büyük hazır model yetmedi.** emotion2vec+, TurEV dahil çok daha büyük veriyle
+  eğitildiği halde Türkçe dizi kliplerinde Kızgın sahnelerin üçte ikisini kaçırdı.
+- **Bedeli:** MELD eklenince TurEV'deki LOSO skoru 0.54'ten 0.49'a düştü (konuşmacı
+  normalizasyonsuz). Model stüdyo kaydından gerçek konuşmaya doğru kaydı.
+
+Ayrıntılar: [`docs/deney_notlari.md`](docs/deney_notlari.md#tur-4-çok-dilli-eğitim-ve-metin-dev-60-satır).
+
 Tüm özet tablolar ve grafikler: [`docs/results/`](docs/results/).
