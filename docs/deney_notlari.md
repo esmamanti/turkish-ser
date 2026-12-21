@@ -316,10 +316,33 @@ MELD TurEV'deki skoru düşürüyor, gerçek kliplerde ise belirgin şekilde art
 Model stüdyo okumasına özgü ipuçlarından gerçek konuşmaya kaydı; hedef gerçek konuşma
 olduğu için **TurEV + MELD seçildi**.
 
+### ShEMO eklemek (Farsça radyo tiyatrosu)
+
+ShEMO: 2.633 klip, 87 konuşmacı (1.037 Kızgın, 971 Sakin, 198 Mutlu, 427 Üzgün; korku ve
+şaşkınlık atıldı). Model: TurEV + MELD + ShEMO.
+
+| Satır (global) | TurEV + MELD | TurEV + MELD + ShEMO |
+| --- | --- | --- |
+| **müziksiz, pencere (asıl ayar)** | **0.75** | 0.69 |
+| ham, pencere | **0.81** | 0.72 |
+| müziksiz, diarization | 0.62 | **0.69** |
+| müziksiz, etiket | 0.58 | **0.70** |
+| ham, etiket | 0.52 | **0.68** |
+| Kızgın / Sakin / Üzgün recall (müziksiz, pencere) | 0.95 / 0.45 / 0.79 | 0.65 / 0.55 / 0.86 |
+
+TurEV LOSO (Whisper@12, normalizasyonsuz): yalnız TurEV 0.543 ± 0.081, + MELD 0.493 ± 0.068,
++ MELD + ShEMO 0.511 ± 0.075 (konuşmacılar: 1234 0.519, 1358 0.600, 1984 0.584, 6783 0.424, 7895 0.427).
+
+- Asıl ayarda 0.06 düşüş; en belirgin kayıp Kızgın recall (0.95 → 0.65).
+- Daha uzun parçalarda (diarization, etiket) 0.10–0.16 artış; model kesme yönteminden çok daha
+  az etkileniyor (0.52–0.81 yerine 0.68–0.72).
+- Asıl ayar önceden seçildiği için **TurEV + MELD ana model olarak kaldı.** Hangisinin daha iyi
+  olduğunu yeni test klipleri gösterecek.
+
 ### Sonraki adımlar
 
 - Yeni, hiç bakılmamış test klipleri (özellikle sakin ve mutlu sahneler).
-- Daha fazla doğal veri: ShEMO (Farsça radyo tiyatrosu), URDU (talk show),
+- Daha fazla doğal veri: URDU (talk show),
   MSP-Podcast (akademik lisans), TurES / TURK-SER (e-posta ile istendi).
 - Türkçe dizi/podcast sesini emotion2vec+ ve bir LLM'in uyuştuğu parçalarla otomatik
   etiketleyip eğitime eklemek.
