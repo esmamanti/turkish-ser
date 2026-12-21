@@ -285,6 +285,10 @@ Aşağıdaki sonuçların hepsi dev setinde; yeni test klipleriyle doğrulanmas�
 | TurEV + MELD, metin modeliyle birleştirme | 0.66 | 0.67 | – |
 | emotion2vec+ large, eğitimsiz (zero-shot) | 0.47 | 0.38 | 0.55 |
 
+![Gerçek kliplerde modeller](docs/img/round4_models.png)
+
+![Sınıf bazında recall](docs/img/round4_recall.png)
+
 - **MELD işe yaradı, CREMA-D yaramadı.** Fark veri miktarında değil türünde: gerçek
   kayıtlara benzeyen dizi diyaloğu yardım etti, stüdyo okuması etmedi.
 - **Metin (Whisper yazıya döküm + Türkçe BERT) işe yaramadı.** Hazır Türkçe metin
@@ -294,6 +298,8 @@ Aşağıdaki sonuçların hepsi dev setinde; yeni test klipleriyle doğrulanmas�
   eğitildiği halde Türkçe dizi kliplerinde Kızgın sahnelerin üçte ikisini kaçırdı.
 - **Bedeli:** MELD eklenince TurEV'deki LOSO skoru 0.54'ten 0.49'a düştü (konuşmacı
   normalizasyonsuz). Model stüdyo kaydından gerçek konuşmaya doğru kaydı.
+
+![TurEV LOSO ve gerçek klipler](docs/img/round4_tradeoff.png)
 
 Ayrıntılar: [`docs/deney_notlari.md`](docs/deney_notlari.md#tur-4-çok-dilli-eğitim-ve-metin-dev-60-satır).
 
