@@ -38,3 +38,29 @@ class GMMClassifier(BaseEstimator, ClassifierMixin):
 
     def predict(self, X):
         return self.classes_[np.argmax(self._loglik(X), axis=1)]
+
+
+class ScorePassThrough(BaseEstimator, ClassifierMixin):
+    """A "classifier" that returns given class scores as probabilities (for zero-shot models).
+
+    The feature columns must already be the scores of `classes` in that order.
+    Raw scores are renormalized over these columns; standardized input (speaker
+    normalization makes negative values) goes through a softmax instead, row by row.
+    """
+
+    def __init__(self, classes=("Angry", "Calm", "Happy", "Sad")):
+        self.classes = classes
+        self.classes_ = np.asarray(classes)
+
+    def fit(self, X=None, y=None):
+        return self
+
+    def predict_proba(self, X):
+        X = np.asarray(X, dtype=float)
+        e = np.exp(X - X.max(axis=1, keepdims=True))
+        soft = e / e.sum(axis=1, keepdims=True)
+        raw = X / np.maximum(X.sum(axis=1, keepdims=True), 1e-12)
+        return np.where((X < 0).any(axis=1, keepdims=True), soft, raw)
+
+    def predict(self, X):
+        return self.classes_[np.argmax(self.predict_proba(X), axis=1)]

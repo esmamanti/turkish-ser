@@ -67,6 +67,33 @@ def emotion2vec(
     return X, [f"e2v_{i}" for i in range(X.shape[1])]
 
 
+def emotion2vec_scores(
+    paths: Iterable[str | Path],
+    sr: int = 16000,
+    loudness_norm: bool = False,
+    channel: str = "clean",
+    model_id: str = "emotion2vec/emotion2vec_plus_large",
+    hub: str = "hf",
+    device: str = "cpu",
+) -> tuple[np.ndarray, list[str]]:
+    """emotion2vec+ class scores for angry, neutral, happy, sad (its own head, no training).
+
+    Used for zero-shot tests: ser.classifiers.ScorePassThrough turns these columns into
+    Angry / Calm / Happy / Sad probabilities (neutral -> Calm, as in zero_shot_e2v.py).
+    """
+    from funasr import AutoModel
+
+    want = ["angry", "neutral", "happy", "sad"]
+    model = AutoModel(model=model_id, hub=hub, device=device, disable_update=True)
+    rows = []
+    for p in tqdm(list(paths), desc="emotion2vec+ scores"):
+        y = _load(p, sr, loudness_norm, channel)
+        res = model.generate(y, granularity="utterance", extract_embedding=False)[0]
+        names = [str(l).split("/")[-1].strip().lower() for l in res["labels"]]
+        rows.append([float(res["scores"][names.index(k)]) for k in want])
+    return np.asarray(rows, dtype=np.float32), want
+
+
 def mfcc_stats(paths: Iterable[str | Path], sr: int = 16000, loudness_norm: bool = False,
                channel: str = "clean", n_mfcc: int = 13) -> tuple[np.ndarray, list[str]]:
     """Classic MFCC baseline: 13 MFCCs + deltas + delta-deltas, mean and std over time (78 features)."""
@@ -196,6 +223,7 @@ EXTRACTORS = {
     "emotion2vec": emotion2vec,
     "emotion2vec_plus_base": partial(emotion2vec, model_id="emotion2vec/emotion2vec_plus_base"),
     "emotion2vec_plus_large": partial(emotion2vec, model_id="emotion2vec/emotion2vec_plus_large"),
+    "emotion2vec_plus_large_scores": emotion2vec_scores,
     "wavlm_base_plus": partial(hf_layers, model_id="microsoft/wavlm-base-plus"),
     "whisper_small": partial(hf_layers, model_id="openai/whisper-small"),
     "whisper_medium": partial(hf_layers, model_id="openai/whisper-medium"),
